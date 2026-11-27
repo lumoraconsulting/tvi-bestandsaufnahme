@@ -1,8 +1,13 @@
-// TVI Bestandsaufnahme: Abnahme-Portal.
+// TVI Bestandsaufnahme: Abnahme-Portal (kompakte Fassung).
+//
+// Für das Team: je Kapitel eine kurze Zusammenfassung zum Abnicken, dazu wenige Ablauf- und Fachfragen,
+// Screenshots nur zum Anschauen. Für Max (#a=…): Auswertung aller Antworten und die vollständigen Details je Seite.
 //
 // Inhalt und Bilder liegen verschlüsselt (AES-256-GCM) neben dieser Datei. Der Schlüssel steht nur im Link (#k=…).
 // Rückmeldungen gehen über RPC-Funktionen an Supabase (siehe supabase/schema.sql). Der Zugangswert dafür wird aus dem
-// Schlüssel abgeleitet, der Schlüssel selbst verlässt den Browser nie. Mit #a=… (Max) öffnet sich zusätzlich die Auswertung.
+// Schlüssel abgeleitet, der Schlüssel selbst verlässt den Browser nie.
+//
+// Ziele der Rückmeldungen: "kapitel:<id>" (Zusammenfassung), "frage:<id>" (Antwort), "allgemein".
 
 const KONFIG = JSON.parse(document.getElementById("konfig").textContent);
 const APP = document.getElementById("app");
@@ -20,7 +25,7 @@ const zustand = {
   auswertung: null, // { personen, rueckmeldungen, sprachnachrichten }
   ansicht: { s: "start" },
   fragenFilter: "offen",
-  auswertungFilter: "widerspruch",
+  auswertungFilter: "fragen",
 };
 
 // ------------------------------------------------------------------ Hilfen
@@ -29,6 +34,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (z) => ({ "&": "&amp;", "
 const $ = (sel, wurzel = document) => wurzel.querySelector(sel);
 const $$ = (sel, wurzel = document) => [...wurzel.querySelectorAll(sel)];
 const warte = (ms) => new Promise((r) => setTimeout(r, ms));
+const kuerzen = (t, n) => (t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, "") + " …" : t);
 
 const b64urlZuBytes = (s) => {
   const b64 = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4);
@@ -67,7 +73,6 @@ const datumText = (iso) => {
   const d = new Date(iso);
   return d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) + " " + d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
 };
-const ROLLEN = { admin: "Geschäftsführung", financier: "Finanzierer", kam: "KAM", va: "Vertriebsassistenz", partner: "Makler", customer: "Kunde", user: "ohne Rolle" };
 const BEWERTUNG = { stimmt: "Stimmt", teilweise: "Teilweise", falsch: "Stimmt nicht" };
 
 const ICON = {
@@ -86,7 +91,6 @@ const ICON = {
   links: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg>',
   rechts: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg>',
   start: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/></svg>',
-  liste: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5"/></svg>',
   ziel: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 21V4h11l-2 4 2 4H5"/></svg>',
   grafik: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
 };
@@ -101,12 +105,7 @@ const linkZu = (werte) => {
   for (const [k, v] of Object.entries(werte)) if (v !== undefined && v !== null && v !== "") p.set(k, v);
   return "#" + p.toString();
 };
-const gehe = (werte, { ersetzen = false } = {}) => {
-  const ziel = linkZu(werte);
-  if (ersetzen) history.replaceState(null, "", ziel);
-  else location.hash = ziel.slice(1);
-  if (ersetzen) zeigeAnsicht();
-};
+const gehe = (werte) => { location.hash = linkZu(werte).slice(1); };
 
 async function schluesselEinrichten() {
   const h = hashWerte();
@@ -157,7 +156,6 @@ const bildBeobachter = new IntersectionObserver((eintraege) => {
 async function ladeBild(img) {
   try {
     img.src = await bildUrl(img.dataset.bild);
-    img.closest(".bild-platz-huelle")?.classList.add("geladen");
   } catch {
     img.alt = "Bild konnte nicht geladen werden";
   }
@@ -290,58 +288,55 @@ window.addEventListener("beforeunload", (e) => {
 
 // ------------------------------------------------------------------ Fortschritt
 
-function punktIds() {
-  return Object.keys(zustand.inhalt.punkte);
-}
-function fragenZiele() {
-  const liste = [];
-  for (const p of Object.values(zustand.inhalt.punkte)) for (const f of p.fragen) liste.push(`${p.id}#${f.id}`);
-  return liste;
-}
 const istBeantwortet = (ziel) => !!(zustand.rueck.get(ziel)?.kommentar?.trim() || zustand.sprach.get(ziel)?.length);
 const bewertungVon = (ziel) => zustand.rueck.get(ziel)?.bewertung || null;
+const fragenVon = (kapitelId) => zustand.inhalt.fragen.filter((f) => f.kapitel === kapitelId);
 
-function fortschritt(kapitelId = null) {
-  const ids = kapitelId ? zustand.inhalt.kapitel.find((k) => k.id === kapitelId).punkte : punktIds();
-  const bewertet = ids.filter((id) => bewertungVon(id)).length;
-  let fragen = 0, beantwortet = 0;
-  for (const id of ids) for (const f of zustand.inhalt.punkte[id].fragen) {
-    fragen++;
-    if (istBeantwortet(`${id}#${f.id}`)) beantwortet++;
-  }
-  return { gesamt: ids.length, bewertet, fragen, beantwortet };
+function fortschritt() {
+  const fragen = zustand.inhalt.fragen;
+  return {
+    fragen: fragen.length,
+    beantwortet: fragen.filter((f) => istBeantwortet(`frage:${f.id}`)).length,
+    kapitel: zustand.inhalt.kapitel.length,
+    bewertet: zustand.inhalt.kapitel.filter((k) => bewertungVon(`kapitel:${k.id}`)).length,
+  };
+}
+
+function kapitelFortschritt(k) {
+  const fr = fragenVon(k.id);
+  const gesamt = 1 + fr.length;
+  const erledigt = (bewertungVon(`kapitel:${k.id}`) ? 1 : 0) + fr.filter((f) => istBeantwortet(`frage:${f.id}`)).length;
+  return { gesamt, erledigt };
 }
 
 function fortschrittAnzeigen() {
   const f = fortschritt();
-  const prozent = Math.round((f.bewertet / f.gesamt) * 100);
+  const anteil = Math.round(((f.beantwortet + f.bewertet) / (f.fragen + f.kapitel)) * 100);
   const kopf = $("#kopf-fortschritt");
   if (kopf) {
-    kopf.innerHTML = `<div class="fortschritt-balken" title="${f.bewertet} von ${f.gesamt} Punkten bewertet"><i style="width:${prozent}%"></i></div>
-      <span class="text">Punkte ${f.bewertet}/${f.gesamt} · Fragen ${f.beantwortet}/${f.fragen}</span>`;
+    kopf.innerHTML = `<div class="fortschritt-balken" title="${anteil} % erledigt"><i style="width:${anteil}%"></i></div>
+      <span class="text">Kapitel ${f.bewertet}/${f.kapitel} · Fragen ${f.beantwortet}/${f.fragen}</span>`;
   }
   for (const k of zustand.inhalt.kapitel) {
     const el = $(`[data-nav-kapitel="${k.id}"] .zaehler`);
     if (!el) continue;
-    const fk = fortschritt(k.id);
-    el.textContent = `${fk.bewertet}/${fk.gesamt}`;
-    el.closest(".nav-eintrag").classList.toggle("fertig", fk.bewertet === fk.gesamt);
+    const fk = kapitelFortschritt(k);
+    el.textContent = `${fk.erledigt}/${fk.gesamt}`;
+    el.closest(".nav-eintrag").classList.toggle("fertig", fk.erledigt === fk.gesamt);
   }
   const fragenZaehler = $("[data-nav-fragen] .zaehler");
   if (fragenZaehler) fragenZaehler.textContent = `${f.beantwortet}/${f.fragen}`;
 }
 
-function punktStatusAnzeigen(id) {
-  const b = bewertungVon(id);
-  const karte = document.getElementById(`p-${id}`);
-  if (karte) {
-    const chip = $(".status-chip", karte);
+function urteilAnzeigen(ziel) {
+  const b = bewertungVon(ziel);
+  for (const block of $$(`.urteil[data-ziel="${CSS.escape(ziel)}"]`)) {
+    for (const knopf of $$(".urteil-knopf", block)) knopf.setAttribute("aria-pressed", String(knopf.dataset.wert === b));
+  }
+  for (const chip of $$(`[data-status-von="${CSS.escape(ziel)}"]`)) {
     chip.className = `status-chip ${b || ""}`;
     chip.textContent = b ? BEWERTUNG[b] : "offen";
-    for (const knopf of $$(".urteil-knopf", karte)) knopf.setAttribute("aria-pressed", String(knopf.dataset.wert === b));
   }
-  const inhaltsChip = $(`.inhalts-chip[data-punkt="${id}"]`);
-  if (inhaltsChip) inhaltsChip.className = `inhalts-chip ${b || ""}`;
 }
 
 // ------------------------------------------------------------------ Grundgerüst
@@ -353,7 +348,7 @@ function rahmenZeichnen() {
       <button class="kopf-menue" data-aktion="menue" aria-label="Menü">${ICON.menue}</button>
       <a class="marke" href="${linkZu({ s: "start" })}">
         <span class="marke-zeichen">T</span>
-        <span class="marke-text"><strong>TVI · Bestandsaufnahme</strong><span>Stand ${esc(inhalt.stand)} · zum Abnehmen</span></span>
+        <span class="marke-text"><strong>TVI · Bestandsaufnahme</strong><span>Stand ${esc(inhalt.stand)}</span></span>
       </a>
       <div class="kopf-mitte">${sucheHtml("suche-kopf")}</div>
       <div class="kopf-rechts">
@@ -370,14 +365,14 @@ function rahmenZeichnen() {
         ${sucheHtml("suche-seite")}
         ${zustand.admin ? `<a class="nav-eintrag" data-nav="auswertung" href="${linkZu({ s: "auswertung" })}">${ICON.grafik}<span class="titel">Auswertung (nur Max)</span></a>` : ""}
         <a class="nav-eintrag" data-nav="start" href="${linkZu({ s: "start" })}">${ICON.start}<span class="titel">Start</span></a>
-        <a class="nav-eintrag" data-nav="fragen" data-nav-fragen href="${linkZu({ s: "fragen" })}">${ICON.frage}<span class="titel">Alle meine Fragen</span><span class="zaehler"></span></a>
+        <a class="nav-eintrag" data-nav="fragen" data-nav-fragen href="${linkZu({ s: "fragen" })}">${ICON.frage}<span class="titel">Alle Fragen auf einen Blick</span><span class="zaehler"></span></a>
         <h2>Kapitel</h2>
         ${inhalt.kapitel.map((k) => `
           <a class="nav-eintrag" data-nav="k:${k.id}" data-nav-kapitel="${k.id}" href="${linkZu({ s: `k:${k.id}` })}">
             <span class="nr">${k.nr}</span><span class="titel">${esc(k.titel)}</span><span class="zaehler"></span>
           </a>`).join("")}
         <h2>Zum Schluss</h2>
-        <a class="nav-eintrag" data-nav="abschluss" href="${linkZu({ s: "abschluss" })}">${ICON.ziel}<span class="titel">Allgemeine Anmerkungen</span></a>
+        <a class="nav-eintrag" data-nav="abschluss" href="${linkZu({ s: "abschluss" })}">${ICON.ziel}<span class="titel">Sonst noch was?</span></a>
       </nav>
       <div class="schleier" data-aktion="menue-zu"></div>
       <main class="hauptbereich" id="haupt" tabindex="-1"></main>
@@ -388,7 +383,7 @@ function rahmenZeichnen() {
 
 const sucheHtml = (id) => `
   <label class="suche"><span class="unsichtbar">Suche</span>${ICON.suche}
-    <input id="${id}" type="search" data-suche placeholder="Seite, Funktion oder Begriff suchen" autocomplete="off" value="${esc(zustand.ansicht.q || "")}">
+    <input id="${id}" type="search" data-suche placeholder="Suchen" autocomplete="off" value="${esc(zustand.ansicht.q || "")}">
   </label>`;
 
 function navMarkieren() {
@@ -416,13 +411,12 @@ function zeigeAnsicht() {
   navMarkieren();
   bilderBeobachten(haupt);
   if (s !== "suche") for (const f of $$("[data-suche]")) f.value = "";
-  if (zustand.ansicht.p) {
-    const ziel = document.getElementById(`p-${zustand.ansicht.p}`);
-    if (ziel) {
-      ziel.classList.add("markiert");
-      requestAnimationFrame(() => ziel.scrollIntoView({ block: "start" }));
-      setTimeout(() => ziel.classList.remove("markiert"), 2400);
-    }
+  const ziel = zustand.ansicht.p && document.getElementById(zustand.ansicht.p);
+  if (ziel) {
+    if (ziel.tagName === "DETAILS") ziel.open = true;
+    ziel.classList.add("markiert");
+    requestAnimationFrame(() => ziel.scrollIntoView({ block: "start" }));
+    setTimeout(() => ziel.classList.remove("markiert"), 2400);
   } else if (s !== "suche") {
     window.scrollTo(0, 0);
   }
@@ -437,7 +431,7 @@ function nameFormHtml(knopfText = "Los geht's") {
         <input id="name-eingabe" name="name" required maxlength="80" placeholder="Vorname" value="${esc(zustand.person?.name || "")}" autocomplete="given-name">
         <button class="knopf" type="submit">${esc(knopfText)}</button>
       </div>
-      <p class="hinweis-klein">Damit ich eure Antworten auseinanderhalten kann. Jeder von euch geht die Seite einzeln durch.</p>
+      <p class="hinweis-klein">Damit ich eure Antworten auseinanderhalten kann. Jeder geht die Seite für sich durch.</p>
     </form>`;
 }
 
@@ -449,13 +443,12 @@ function startHtml() {
   return `<div class="inhalt-breite">
     <section class="start-held">
       <span class="oberzeile">TVI · Bestandsaufnahme vom ${esc(zustand.inhalt.stand)}</span>
-      <h1>Eure App, Seite für Seite. <em>Habe ich alles richtig verstanden?</em></h1>
-      <p>Moin! Ich habe mir eure TVI-App komplett angeschaut: jede Seite, jede Funktion und den Code dahinter. Hier steht alles so, wie ich es verstanden habe. Bevor wir TVI sauber neu aufbauen, brauche ich euren Blick drauf: Was stimmt, was ist anders gemeint, was fehlt?</p>
+      <h1>Euer Entwurf, so wie ich ihn <em>verstanden habe.</em></h1>
+      <p>Moin! Ich habe mir euren TVI-Entwurf komplett angeschaut, jede Seite und den Code dahinter. Bevor wir neu aufbauen, brauche ich euren kurzen Blick drauf: Habe ich die Abläufe richtig verstanden, und wie ist es bei ein paar Punkten fachlich gemeint?</p>
       <div class="kennzahlen">
-        <div class="kennzahl"><strong>${z.kapitel}</strong><span>Kapitel</span></div>
-        <div class="kennzahl"><strong>${z.punkte}</strong><span>Punkte zum Abnehmen</span></div>
+        <div class="kennzahl"><strong>${z.kapitel}</strong><span>kurze Zusammenfassungen</span></div>
         <div class="kennzahl"><strong>${z.fragen}</strong><span>Fragen von mir</span></div>
-        <div class="kennzahl"><strong>${z.bilder}</strong><span>Screenshots aus eurer App</span></div>
+        <div class="kennzahl"><strong>ca. 1 Std.</strong><span>Zeitaufwand</span></div>
       </div>
     </section>
     <div class="start-raster">
@@ -463,16 +456,15 @@ function startHtml() {
         <h2>So geht's</h2>
         <ol class="schritte">
           <li><span>Trag unten kurz deinen Namen ein.</span></li>
-          <li><span>Geh die Kapitel der Reihe nach durch. Jeder Punkt hat Screenshots und Stichpunkte.</span></li>
-          <li><span>Sag mir bei jedem Punkt: <strong>Stimmt</strong>, <strong>Teilweise</strong> oder <strong>Stimmt nicht</strong>.</span></li>
-          <li><span>Wenn etwas nicht stimmt oder fehlt: kurz schreiben oder eine <strong>Sprachnachricht</strong> aufnehmen.</span></li>
-          <li><span>Meine Fragen stehen direkt beim jeweiligen Punkt. Unter „Alle meine Fragen“ findest du sie gesammelt.</span></li>
+          <li><span>Geh die ${z.kapitel} Kapitel durch. Jedes hat eine kurze Zusammenfassung: Sag mir <strong>Stimmt</strong>, <strong>Teilweise</strong> oder <strong>Stimmt nicht</strong>.</span></li>
+          <li><span>Beantworte meine Fragen dazu. Gern per <strong>Sprachnachricht</strong>, das geht am schnellsten.</span></li>
+          <li><span>Die Screenshots sind nur zum Anschauen, da musst du nichts bewerten.</span></li>
           <li><span>Alles speichert automatisch. Du kannst jederzeit aufhören und später über denselben Link weitermachen, am besten im selben Browser.</span></li>
         </ol>
         <div style="margin-top:18px">
           ${zustand.person
             ? `<div class="name-zeile"><a class="knopf" href="${linkZu({ s: zuletztKapitel ? zuletzt : `k:${erstes.id}` })}">${zuletztKapitel ? `Weiter bei Kapitel ${zuletztKapitel.nr}` : "Los geht's"} ${ICON.rechts}</a>
-               <a class="knopf zweit" href="${linkZu({ s: "fragen" })}">Nur meine Fragen ansehen</a></div>
+               <a class="knopf zweit" href="${linkZu({ s: "fragen" })}">Alle Fragen auf einen Blick</a></div>
                <p class="hinweis-klein">Angemeldet als ${esc(zustand.person.name)}. <button class="textknopf" data-aktion="name-aendern">Name ändern</button></p>`
             : nameFormHtml()}
         </div>
@@ -480,18 +472,19 @@ function startHtml() {
       <section class="karte">
         <h2>Der Weg eines Falls <em>im Überblick</em></h2>
         ${ablaufGrafik()}
-        <p class="hinweis-klein">Die Screenshots zeigen eure Vorschau mit Testdaten, angemeldet als Geschäftsführer. Der Inhalt dieser Seite ist verschlüsselt und nur mit eurem Link lesbar. Bitte den Link nicht weitergeben.</p>
+        <p class="hinweis-klein">Die Screenshots zeigen euren Entwurf mit Testdaten. Diese Seite ist verschlüsselt und nur mit eurem Link lesbar. Bitte den Link nicht weitergeben.</p>
       </section>
     </div>
-    <h2 style="font-family:var(--serif);font-weight:400;font-size:30px;margin:30px 0 4px">Alle Kapitel</h2>
+    <h2 style="font-family:var(--serif);font-weight:400;font-size:30px;margin:30px 0 4px">Die Kapitel</h2>
     <div class="kapitel-kacheln">
       ${zustand.inhalt.kapitel.map((k) => {
-        const f = fortschritt(k.id);
+        const f = kapitelFortschritt(k);
+        const anzahl = fragenVon(k.id).length;
         return `<a class="kapitel-kachel" href="${linkZu({ s: `k:${k.id}` })}">
-          <span class="nr">Kapitel ${k.nr} · ${f.gesamt} Punkte</span>
+          <span class="nr">Kapitel ${k.nr}${anzahl ? ` · ${anzahl} ${anzahl === 1 ? "Frage" : "Fragen"}` : ""}</span>
           <strong>${esc(k.titel)}</strong>
           <span>${esc(k.kurz)}</span>
-          <div class="mini-balken"><i style="width:${Math.round((f.bewertet / f.gesamt) * 100)}%"></i></div>
+          <div class="mini-balken"><i style="width:${Math.round((f.erledigt / f.gesamt) * 100)}%"></i></div>
         </a>`;
       }).join("")}
     </div>
@@ -501,8 +494,8 @@ function startHtml() {
 function ablaufGrafik() {
   const schritte = [
     ["Makler", "leitet Kunden über"], ["Kunde", "stimmt zu, gibt Daten"], ["Leadshop, Zuweisung", "Finanzierer übernimmt"],
-    ["Erstkontakt, Termin", "SLA läuft"], ["Beratung, Unterlagen", "KI prüft Dokumente"], ["Finanzierung, Bank", "Export, Zusage"],
-    ["Abschluss", "Provisionsfall entsteht"], ["Provision, DATEV", "VA prüft, GF gibt frei"], ["Aftersales", "Präsent, Bewertung"],
+    ["Erstkontakt, Termin", "Reaktionsfrist läuft"], ["Beratung, Unterlagen", "KI liest Dokumente aus"], ["Finanzierung, Bank", "Einreichung, Zusage"],
+    ["Abschluss", "Provisionsfall entsteht"], ["Provision, Buchhaltung", "VA prüft, GF gibt frei"], ["Aftersales", "Präsent, Bewertung"],
   ];
   const breite = 200, hoehe = 66, abstand = 22, proZeile = 3;
   const kaesten = schritte.map(([titel, text], i) => {
@@ -513,17 +506,32 @@ function ablaufGrafik() {
       : i < schritte.length - 1
         ? `<path d="M${x + breite / 2} ${y + hoehe + 3}v10H${10 + breite / 2}v14" fill="none" stroke="#0E8F79" stroke-width="2" marker-end="url(#spitze)" stroke-dasharray="4 3"/>`
         : "";
-    return `<g><rect x="${x}" y="${y}" width="${breite}" height="${hoehe}" rx="12" fill="${i === 0 || i === 1 ? "#DDF5EE" : "#FFFFFF"}" stroke="#CBD3D0"/>
+    return `<g><rect x="${x}" y="${y}" width="${breite}" height="${hoehe}" rx="12" fill="${i < 2 ? "#DDF5EE" : "#FFFFFF"}" stroke="#CBD3D0"/>
       <text x="${x + 12}" y="${y + 26}" font-size="13" font-weight="650" fill="#0C1614">${i + 1}. ${esc(titel)}</text>
       <text x="${x + 12}" y="${y + 46}" font-size="12" fill="#5C6764">${esc(text)}</text></g>${pfeil}`;
   });
   const zeilen = Math.ceil(schritte.length / proZeile);
-  const h = 10 + zeilen * (hoehe + 34);
-  return `<svg class="ablauf-grafik" viewBox="0 0 ${20 + proZeile * breite + (proZeile - 1) * abstand} ${h}" role="img" aria-label="Ablauf eines Falls">
+  return `<svg class="ablauf-grafik" viewBox="0 0 ${20 + proZeile * breite + (proZeile - 1) * abstand} ${10 + zeilen * (hoehe + 34)}" role="img" aria-label="Ablauf eines Falls">
     <defs><marker id="spitze" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#0E8F79"/></marker></defs>
     ${kaesten.join("")}
   </svg>
-  <p class="hinweis-klein">Daneben: KAM betreut die Makler, die Vertriebsassistenz unterstützt, die Geschäftsführung steuert alles. Details in Kapitel 3 „Der Weg eines Falls“.</p>`;
+  <p class="hinweis-klein">Daneben: KAM betreut die Makler, die Vertriebsassistenz unterstützt, die Geschäftsführung steuert alles.</p>`;
+}
+
+// Galerie eines Kapitels: jedes Bild einmal, in der Reihenfolge der Seiten.
+function galerieVon(k) {
+  const gesehen = new Set();
+  const liste = [];
+  for (const id of k.punkte) {
+    const p = zustand.inhalt.punkte[id];
+    for (const b of p.bilder) {
+      if (gesehen.has(b.f)) continue;
+      gesehen.add(b.f);
+      const technisch = b.t.startsWith("Seite ") || b.t === "Ganze Seite";
+      liste.push({ v: b.v, f: b.f, titel: technisch ? p.titel : b.t, text: technisch || p.bilder[0] === b ? p.kurz : "", punkt: p.id });
+    }
+  }
+  return liste;
 }
 
 function kapitelHtml(kapitelId) {
@@ -532,25 +540,36 @@ function kapitelHtml(kapitelId) {
   if (!k) return startHtml();
   const index = inhalt.kapitel.indexOf(k);
   const vorher = inhalt.kapitel[index - 1], nachher = inhalt.kapitel[index + 1];
-  const f = fortschritt(k.id);
+  const fragen = fragenVon(k.id);
+  const galerie = galerieVon(k);
+  const gezeigt = new Set();
   return `<div class="inhalt-breite">
     <header class="kapitel-kopf">
-      <span class="oberzeile">Kapitel ${k.nr} von ${inhalt.kapitel.length} · ${f.gesamt} Punkte · ${f.fragen} Fragen</span>
+      <span class="oberzeile">Kapitel ${k.nr} von ${inhalt.kapitel.length}${fragen.length ? ` · ${fragen.length} ${fragen.length === 1 ? "Frage" : "Fragen"}` : ""}</span>
       <h1>${esc(k.titel)}</h1>
       <p>${esc(k.kurz)}</p>
     </header>
-    <nav class="inhaltsleiste" aria-label="Punkte in diesem Kapitel">
-      ${k.punkte.map((id) => {
-        const p = inhalt.punkte[id];
-        return `<a class="inhalts-chip ${bewertungVon(id) || ""}" data-punkt="${id}" href="${linkZu({ s: `k:${k.id}`, p: id })}"><b>${p.nr}</b><span>${esc(p.titel)}</span></a>`;
-      }).join("")}
-    </nav>
-    ${k.punkte.map((id) => punktHtml(inhalt.punkte[id])).join("")}
-    <section class="kapitel-ende">
-      <h3>Fehlt in diesem Kapitel etwas?</h3>
-      <p style="margin:0;color:var(--tinte-2)">Eine Funktion, eine Seite oder eine Regel, die ich nicht erwähnt habe? Oder etwas, das ihr ganz anders plant?</p>
-      ${eingabeHtml(`kapitel:${k.id}`, "Was fehlt oder ist anders geplant?")}
+    <section class="zusammenfassung">
+      <div class="zusammenfassung-kopf"><h2>So habe ich es verstanden</h2><span class="status-chip ${bewertungVon(`kapitel:${k.id}`) || ""}" data-status-von="kapitel:${k.id}">${BEWERTUNG[bewertungVon(`kapitel:${k.id}`)] || "offen"}</span></div>
+      <ul>${k.zusammenfassung.map((z) => `<li>${esc(z)}</li>`).join("")}</ul>
+      ${urteilHtml(`kapitel:${k.id}`, "Stimmt das so?")}
+      ${zustand.auswertung ? antwortenAndererHtml([`kapitel:${k.id}`]) : ""}
     </section>
+    ${fragen.length ? `<section class="kapitel-fragen"><h2 class="abschnitt-titel">${ICON.frage} Meine Fragen dazu</h2>${fragen.map((f) => frageHtml(f)).join("")}</section>` : ""}
+    ${galerie.length ? `<section class="galerie-block">
+      <h2 class="abschnitt-titel">Die Seiten im Überblick</h2>
+      <p class="hinweis-klein" style="margin:-4px 0 14px">Nur zum Anschauen, hier müsst ihr nichts bewerten. Ein Klick vergrößert.</p>
+      <div class="galerie">${galerie.map((g, i) => {
+        const anker = gezeigt.has(g.punkt) ? "" : ` id="${g.punkt}"`;
+        gezeigt.add(g.punkt);
+        return `<button class="galerie-karte"${anker} data-aktion="galerie" data-kapitel="${k.id}" data-index="${i}">
+          <span class="galerie-bild"><img data-bild="${g.v}" alt="${esc(g.titel)}" loading="lazy" decoding="async"></span>
+          <span class="galerie-titel">${esc(g.titel)}</span>
+          ${g.text ? `<span class="galerie-text">${esc(kuerzen(g.text, 130))}</span>` : ""}
+        </button>`;
+      }).join("")}</div>
+    </section>` : ""}
+    ${zustand.admin ? detailsHtml(k) : ""}
     <div class="naechstes">
       ${vorher ? `<a class="knopf zweit" href="${linkZu({ s: `k:${vorher.id}` })}">${ICON.links} ${esc(vorher.titel)}</a>` : "<span></span>"}
       ${nachher ? `<a class="knopf" href="${linkZu({ s: `k:${nachher.id}` })}">Weiter: ${esc(nachher.titel)} ${ICON.rechts}</a>` : `<a class="knopf" href="${linkZu({ s: "abschluss" })}">Zum Schluss ${ICON.rechts}</a>`}
@@ -558,78 +577,34 @@ function kapitelHtml(kapitelId) {
   </div>`;
 }
 
-function liste(titel, eintraege, klasse = "") {
-  if (!eintraege?.length) return "";
-  const icon = klasse === "auffaellig" ? ICON.warnung : "";
-  return `<section class="block ${klasse}"><h4>${icon}${esc(titel)}</h4><ul>${eintraege.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></section>`;
-}
-
-function punktHtml(p) {
-  const b = bewertungVon(p.id);
-  const rollen = p.rollen.map((r) => `<span class="meta-chip">${esc(ROLLEN[r] || r)}</span>`).join("");
-  const verweise = p.verknuepft.map((id) => zustand.inhalt.punkte[id]).filter(Boolean)
-    .map((v) => `<a class="verweis" href="${linkZu({ s: `k:${v.kapitel}`, p: v.id })}">${esc(v.nr)} ${esc(v.titel)}</a>`).join("");
-  const technik = (p.menue || p.daten.length || p.quellen.length) ? `
-    <details class="technik"><summary>Technische Details</summary>
-      ${p.menue ? `<p style="margin:8px 0 4px"><strong>Weg im Menü:</strong> ${esc(p.menue)}</p>` : ""}
-      ${p.daten.length ? `<p style="margin:8px 0 2px"><strong>Daten:</strong></p><ul>${p.daten.map((d) => `<li>${esc(d)}</li>`).join("")}</ul>` : ""}
-      ${p.quellen.length ? `<p style="margin:8px 0 2px"><strong>Code:</strong></p><ul>${p.quellen.map((q) => `<li><code>${esc(q)}</code></li>`).join("")}</ul>` : ""}
-    </details>` : "";
-  return `<article class="punkt" id="p-${p.id}" data-punkt-id="${p.id}">
-    <div class="punkt-kopf">
-      <span class="punkt-nr">${esc(p.nr)}</span>
-      <div class="punkt-titel">
-        <h3>${esc(p.titel)}</h3>
-        <div class="meta">${p.pfad ? `<span class="meta-chip pfad">${esc(p.pfad)}</span>` : ""}${rollen}</div>
-      </div>
-      <span class="status-chip ${b || ""}">${b ? BEWERTUNG[b] : "offen"}</span>
+function urteilHtml(ziel, frage) {
+  const b = bewertungVon(ziel);
+  const hatText = !!zustand.rueck.get(ziel)?.kommentar || !!zustand.sprach.get(ziel)?.length;
+  return `<div class="urteil" data-ziel="${esc(ziel)}">
+    <p class="urteil-frage">${esc(frage)}</p>
+    <div class="urteil-knoepfe" role="group" aria-label="Bewertung">
+      <button class="urteil-knopf stimmt" data-aktion="urteil" data-wert="stimmt" aria-pressed="${b === "stimmt"}">${ICON.haken} Stimmt</button>
+      <button class="urteil-knopf teilweise" data-aktion="urteil" data-wert="teilweise" aria-pressed="${b === "teilweise"}">${ICON.welle} Teilweise</button>
+      <button class="urteil-knopf falsch" data-aktion="urteil" data-wert="falsch" aria-pressed="${b === "falsch"}">${ICON.x} Stimmt nicht</button>
     </div>
-    <div class="punkt-inhalt ${p.bilder.length ? "" : "ohne-bild"}">
-      ${p.bilder.length ? `<div class="bildspalte"><div class="klebend">${bilderHtml(p)}</div></div>` : ""}
-      <div class="textspalte">
-        ${p.kurz ? `<p class="kurz">${esc(p.kurz)}</p>` : ""}
-        ${liste("Was man hier sieht und tun kann", p.funktionen)}
-        ${liste("So funktioniert es", p.logik)}
-        ${liste("Aufgefallen", p.auffaellig, "auffaellig")}
-        ${technik}
-        ${verweise ? `<div class="verweise">Hängt zusammen mit: ${verweise}</div>` : ""}
-      </div>
-    </div>
-    ${p.fragen.length ? `<div class="fragen-block"><h4>${ICON.frage} Meine Fragen an euch</h4>
-      ${p.fragen.map((f) => frageHtml(p, f)).join("")}</div>` : ""}
-    <div class="urteil" data-ziel="${p.id}">
-      <p class="urteil-frage">Habe ich das richtig verstanden?</p>
-      <div class="urteil-knoepfe" role="group" aria-label="Bewertung">
-        <button class="urteil-knopf stimmt" data-aktion="urteil" data-wert="stimmt" aria-pressed="${b === "stimmt"}">${ICON.haken} Stimmt</button>
-        <button class="urteil-knopf teilweise" data-aktion="urteil" data-wert="teilweise" aria-pressed="${b === "teilweise"}">${ICON.welle} Teilweise</button>
-        <button class="urteil-knopf falsch" data-aktion="urteil" data-wert="falsch" aria-pressed="${b === "falsch"}">${ICON.x} Stimmt nicht</button>
-      </div>
-      ${eingabeHtml(p.id, "Was ist anders, was fehlt? (freiwillig)", { zugeklappt: !zustand.rueck.get(p.id)?.kommentar && !zustand.sprach.get(p.id)?.length && b !== "teilweise" && b !== "falsch" })}
-    </div>
-    ${zustand.auswertung ? antwortenAndererHtml(p) : ""}
-  </article>`;
-}
-
-function bilderHtml(p) {
-  const erstes = p.bilder[0];
-  return `<button class="bild-rahmen" data-aktion="grossbild" data-punkt="${p.id}" data-index="0" aria-label="Bild groß ansehen">
-      <img data-bild="${erstes.v}" alt="${esc(erstes.t)}" loading="lazy" decoding="async">
-      <span class="lupe">${ICON.lupe} Groß ansehen</span>
-    </button>
-    <div class="bild-unterschrift"><span data-bildtitel>${esc(erstes.t)}</span><span>${p.bilder.length > 1 ? `${p.bilder.length} Bilder` : ""}</span></div>
-    ${p.bilder.length > 1 ? `<div class="vorschaubilder">${p.bilder.map((b, i) => `
-      <button class="vorschaubild ${i === 0 ? "aktiv" : ""}" data-aktion="bild-wechseln" data-punkt="${p.id}" data-index="${i}" title="${esc(b.t)}">
-        <img data-bild="${b.v}" alt="${esc(b.t)}" loading="lazy" decoding="async">
-      </button>`).join("")}</div>` : ""}`;
-}
-
-function frageHtml(p, f, { herkunft = false } = {}) {
-  const ziel = `${p.id}#${f.id}`;
-  return `<div class="frage ${istBeantwortet(ziel) ? "beantwortet" : ""}" data-frage="${esc(ziel)}">
-    <p>${esc(f.text)}</p>
-    ${herkunft ? `<div class="herkunft">zu <a href="${linkZu({ s: `k:${p.kapitel}`, p: p.id })}">${esc(p.nr)} ${esc(p.titel)}</a></div>` : ""}
-    ${eingabeHtml(ziel, "Eure Antwort", { kurz: true })}
+    ${eingabeHtml(ziel, "Was ist anders oder fehlt? (freiwillig)", { zugeklappt: !hatText && b !== "teilweise" && b !== "falsch" })}
   </div>`;
+}
+
+function frageHtml(f, { herkunft = false } = {}) {
+  const ziel = `frage:${f.id}`;
+  const k = zustand.inhalt.kapitel.find((x) => x.id === f.kapitel);
+  return `<article class="frage-karte ${istBeantwortet(ziel) ? "beantwortet" : ""}" id="frage-${f.id}" data-frage="${ziel}">
+    <div class="frage-inhalt">
+      <span class="frage-nr">Frage ${f.nr}${herkunft ? ` · <a href="${linkZu({ s: `k:${k.id}` })}">${esc(k.titel)}</a>` : ""}</span>
+      <h3>${esc(f.text)}</h3>
+      <p class="kontext">${esc(f.kontext)}</p>
+      ${eingabeHtml(ziel, "Eure Antwort", { kurz: true })}
+      ${zustand.auswertung ? antwortenAndererHtml([ziel]) : ""}
+    </div>
+    ${f.bild ? `<button class="frage-bild" data-aktion="bild-einzeln" data-f="${f.bild.f}" data-t="${esc(f.bild.t)}" aria-label="Bild groß ansehen">
+      <img data-bild="${f.bild.v}" alt="${esc(f.bild.t)}" loading="lazy" decoding="async"><span class="lupe">${ICON.lupe}</span></button>` : ""}
+  </article>`;
 }
 
 function eingabeHtml(ziel, platzhalter, { zugeklappt = false, kurz = false } = {}) {
@@ -656,28 +631,42 @@ function aufnahmenHtml(ziel) {
     </span>`).join("");
 }
 
+// Vollständige Details je Seite: nur in Max' Ansicht.
+function detailsHtml(k) {
+  const liste = (titel, eintraege, klasse = "") => eintraege?.length
+    ? `<section class="block ${klasse}"><h4>${klasse === "auffaellig" ? ICON.warnung : ""}${esc(titel)}</h4><ul>${eintraege.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></section>` : "";
+  return `<section class="details-admin">
+    <h2 class="abschnitt-titel">Alle Details (nur für dich, ${k.punkte.length} Seiten und Funktionen)</h2>
+    ${k.punkte.map((id) => {
+      const p = zustand.inhalt.punkte[id];
+      return `<details class="detail" id="d-${p.id}"><summary><span class="punkt-nr">${esc(p.nr)}</span> ${esc(p.titel)}${p.auffaellig.length ? ` <span class="detail-hinweis">${ICON.warnung} ${p.auffaellig.length}</span>` : ""}</summary>
+        <div class="detail-inhalt">
+          ${p.kurz ? `<p class="kurz">${esc(p.kurz)}</p>` : ""}
+          ${liste("Was man sieht und tun kann", p.funktionen)}
+          ${liste("So funktioniert es", p.logik)}
+          ${liste("Aufgefallen", p.auffaellig, "auffaellig")}
+          ${p.pfad || p.quellen.length ? `<p class="technik">${p.pfad ? `Seite <code>${esc(p.pfad)}</code>` : ""}${p.quellen.length ? ` · Code: ${p.quellen.map((q) => `<code>${esc(q)}</code>`).join(", ")}` : ""}</p>` : ""}
+        </div>
+      </details>`;
+    }).join("")}
+  </section>`;
+}
+
 function fragenHtml() {
   const filter = zustand.fragenFilter;
   const gruppen = zustand.inhalt.kapitel.map((k) => {
-    const fragen = [];
-    for (const id of k.punkte) {
-      const p = zustand.inhalt.punkte[id];
-      for (const f of p.fragen) {
-        const ziel = `${p.id}#${f.id}`;
-        const ok = istBeantwortet(ziel);
-        if (filter === "offen" && ok) continue;
-        if (filter === "beantwortet" && !ok) continue;
-        fragen.push(frageHtml(p, f, { herkunft: true }));
-      }
-    }
-    return fragen.length ? `<h2 style="font-family:var(--serif);font-weight:400;font-size:28px;margin:26px 0 10px">${k.nr}. ${esc(k.titel)}</h2>${fragen.join("")}` : "";
+    const fragen = fragenVon(k.id).filter((f) => {
+      const ok = istBeantwortet(`frage:${f.id}`);
+      return filter === "alle" || (filter === "offen" ? !ok : ok);
+    });
+    return fragen.length ? `<h2 class="gruppen-titel">${k.nr}. ${esc(k.titel)}</h2>${fragen.map((f) => frageHtml(f)).join("")}` : "";
   }).join("");
   const f = fortschritt();
-  return `<div class="inhalt-breite" style="max-width:920px">
+  return `<div class="inhalt-breite" style="max-width:1080px">
     <header class="kapitel-kopf">
       <span class="oberzeile">${f.beantwortet} von ${f.fragen} Fragen beantwortet</span>
-      <h1>Alle meine Fragen</h1>
-      <p>Hier stehen alle Fragen aus allen Kapiteln. Was du hier beantwortest, steht auch beim jeweiligen Punkt. Wenn du etwas nicht weißt, lass die Frage einfach offen.</p>
+      <h1>Alle Fragen auf einen Blick</h1>
+      <p>Dieselben Fragen stehen auch in den Kapiteln. Wenn ihr etwas nicht wisst, lasst die Frage einfach offen.</p>
     </header>
     <div class="filterleiste">
       ${["offen", "beantwortet", "alle"].map((w) => `<button class="filter-knopf ${filter === w ? "aktiv" : ""}" data-aktion="fragen-filter" data-wert="${w}">${{ offen: "Noch offen", beantwortet: "Beantwortet", alle: "Alle" }[w]}</button>`).join("")}
@@ -688,20 +677,20 @@ function fragenHtml() {
 
 function abschlussHtml() {
   const f = fortschritt();
-  const offen = zustand.inhalt.kapitel.map((k) => ({ k, f: fortschritt(k.id) })).filter((x) => x.f.bewertet < x.f.gesamt);
+  const offen = zustand.inhalt.kapitel.filter((k) => { const x = kapitelFortschritt(k); return x.erledigt < x.gesamt; });
   return `<div class="inhalt-breite" style="max-width:920px">
     <header class="kapitel-kopf">
       <span class="oberzeile">Zum Schluss</span>
-      <h1>Danke! Fehlt noch etwas?</h1>
-      <p>Alles, was in keinem Punkt vorkam: Ideen, Prioritäten, Dinge, die euch an TVI heute stören, oder was im Neubau unbedingt anders werden soll.</p>
+      <h1>Danke! Sonst noch was?</h1>
+      <p>Alles, was in keinem Kapitel vorkam oder euch beim Durchgehen eingefallen ist.</p>
     </header>
     <section class="kapitel-ende">${eingabeHtml("allgemein", "Allgemeine Anmerkungen")}</section>
     <section class="karte" style="margin-top:20px">
       <h2>Dein Stand</h2>
-      <p style="margin:0 0 10px">${f.bewertet} von ${f.gesamt} Punkten bewertet, ${f.beantwortet} von ${f.fragen} Fragen beantwortet.</p>
-      ${offen.length ? `<p style="margin:0 0 8px;color:var(--grau)">Noch offene Punkte gibt es in:</p>
-        <div class="kapitel-kacheln" style="margin-top:0">${offen.map(({ k, f: fk }) => `<a class="kapitel-kachel" href="${linkZu({ s: `k:${k.id}` })}"><span class="nr">Kapitel ${k.nr}</span><strong>${esc(k.titel)}</strong><span>${fk.gesamt - fk.bewertet} Punkte offen</span></a>`).join("")}</div>`
-        : `<p style="margin:0;color:var(--gruen);font-weight:650">Alle Punkte sind bewertet. Stark, danke dir!</p>`}
+      <p style="margin:0 0 10px">${f.bewertet} von ${f.kapitel} Kapiteln bewertet, ${f.beantwortet} von ${f.fragen} Fragen beantwortet.</p>
+      ${offen.length ? `<p style="margin:0 0 8px;color:var(--grau)">Noch offen:</p>
+        <div class="kapitel-kacheln" style="margin-top:0">${offen.map((k) => { const x = kapitelFortschritt(k); return `<a class="kapitel-kachel" href="${linkZu({ s: `k:${k.id}` })}"><span class="nr">Kapitel ${k.nr}</span><strong>${esc(k.titel)}</strong><span>${x.gesamt - x.erledigt} offen</span></a>`; }).join("")}</div>`
+        : `<p style="margin:0;color:var(--gruen);font-weight:650">Alles erledigt. Danke dir!</p>`}
     </section>
   </div>`;
 }
@@ -709,12 +698,21 @@ function abschlussHtml() {
 function sucheErgebnisHtml(q) {
   const begriff = q.trim().toLowerCase();
   const treffer = [];
+  const inhalt = zustand.inhalt;
   if (begriff.length >= 2) {
-    for (const k of zustand.inhalt.kapitel) for (const id of k.punkte) {
-      const p = zustand.inhalt.punkte[id];
-      const texte = [p.titel, p.kurz, p.pfad || "", ...p.funktionen, ...p.logik, ...p.auffaellig, ...p.fragen.map((f) => f.text)];
-      const fund = texte.find((t) => t.toLowerCase().includes(begriff));
-      if (fund) treffer.push({ p, k, fund });
+    for (const f of inhalt.fragen) {
+      const fund = [f.text, f.kontext].find((t) => t.toLowerCase().includes(begriff));
+      if (fund) treffer.push({ nr: `F${f.nr}`, titel: f.text, wo: "Frage", fund, link: linkZu({ s: `k:${f.kapitel}`, p: `frage-${f.id}` }) });
+    }
+    for (const k of inhalt.kapitel) {
+      const fund = [k.titel, ...k.zusammenfassung].find((t) => t.toLowerCase().includes(begriff));
+      if (fund) treffer.push({ nr: String(k.nr), titel: k.titel, wo: "Zusammenfassung", fund, link: linkZu({ s: `k:${k.id}` }) });
+      for (const id of k.punkte) {
+        const p = inhalt.punkte[id];
+        const texte = zustand.admin ? [p.titel, p.kurz, ...p.funktionen, ...p.logik, ...p.auffaellig] : [p.titel, p.kurz];
+        const fundP = texte.find((t) => t.toLowerCase().includes(begriff));
+        if (fundP) treffer.push({ nr: p.nr, titel: p.titel, wo: k.titel, fund: fundP, link: linkZu({ s: `k:${k.id}`, p: zustand.admin ? `d-${p.id}` : p.id }) });
+      }
     }
   }
   const markiere = (t) => {
@@ -725,9 +723,9 @@ function sucheErgebnisHtml(q) {
   };
   return `<div class="inhalt-breite" style="max-width:920px">
     <header class="kapitel-kopf"><span class="oberzeile">Suche</span><h1>„${esc(q)}“</h1><p>${treffer.length} Treffer</p></header>
-    <div class="treffer">${treffer.slice(0, 200).map(({ p, k, fund }) => `
-      <a class="treffer-zeile" href="${linkZu({ s: `k:${k.id}`, p: p.id })}"><span class="nr">${esc(p.nr)}</span>
-        <span><strong>${esc(p.titel)}</strong><small>${esc(k.titel)} · ${markiere(fund)}</small></span></a>`).join("") || `<div class="leer">Nichts gefunden.</div>`}
+    <div class="treffer">${treffer.slice(0, 150).map((t) => `
+      <a class="treffer-zeile" href="${t.link}"><span class="nr">${esc(t.nr)}</span>
+        <span><strong>${esc(kuerzen(t.titel, 120))}</strong><small>${esc(t.wo)} · ${markiere(t.fund)}</small></span></a>`).join("") || `<div class="leer">Nichts gefunden.</div>`}
     </div>
   </div>`;
 }
@@ -738,14 +736,11 @@ function personName(id) {
   return zustand.auswertung?.personen.find((p) => p.id === id)?.name || "Unbekannt";
 }
 
-function antwortenFuer(ziel) {
-  const a = zustand.auswertung;
-  if (!a) return { rueck: [], sprach: [] };
-  return { rueck: a.rueckmeldungen.filter((r) => r.ziel === ziel), sprach: a.sprachnachrichten.filter((s) => s.ziel === ziel) };
-}
-
 function antwortZeilenHtml(ziel) {
-  const { rueck, sprach } = antwortenFuer(ziel);
+  const a = zustand.auswertung;
+  if (!a) return "";
+  const rueck = a.rueckmeldungen.filter((r) => r.ziel === ziel);
+  const sprach = a.sprachnachrichten.filter((s) => s.ziel === ziel);
   const personen = new Set([...rueck.map((r) => r.person_id), ...sprach.map((s) => s.person_id)]);
   return [...personen].map((pid) => {
     const r = rueck.find((x) => x.person_id === pid);
@@ -760,16 +755,9 @@ function antwortZeilenHtml(ziel) {
   }).join("");
 }
 
-function antwortenAndererHtml(p) {
-  const ziele = [p.id, ...p.fragen.map((f) => `${p.id}#${f.id}`)];
-  const bloecke = ziele.map((ziel) => {
-    const zeilen = antwortZeilenHtml(ziel);
-    if (!zeilen) return "";
-    const frage = ziel.includes("#") ? p.fragen.find((f) => `${p.id}#${f.id}` === ziel)?.text : null;
-    return `${frage ? `<div style="font-size:13px;color:var(--grau);font-weight:600">Frage: ${esc(frage)}</div>` : ""}${zeilen}`;
-  }).filter(Boolean);
-  if (!bloecke.length) return "";
-  return `<div class="antworten-andere"><h5>Antworten des Teams</h5>${bloecke.join("")}</div>`;
+function antwortenAndererHtml(ziele) {
+  const zeilen = ziele.map(antwortZeilenHtml).join("");
+  return zeilen ? `<div class="antworten-andere"><h5>Antworten des Teams</h5>${zeilen}</div>` : "";
 }
 
 // ------------------------------------------------------------------ Auswertung
@@ -793,111 +781,81 @@ async function auswertungZeigen() {
 function auswertungHtml() {
   const a = zustand.auswertung;
   const inhalt = zustand.inhalt;
-  const gesamt = Object.keys(inhalt.punkte).length;
-  const fragenGesamt = inhalt.zahlen.fragen;
-  const widersprueche = a.rueckmeldungen.filter((r) => r.bewertung === "teilweise" || r.bewertung === "falsch");
-  const antworten = a.rueckmeldungen.filter((r) => r.ziel.includes("#") && r.kommentar);
-  const kommentare = a.rueckmeldungen.filter((r) => r.kommentar);
+  const zFragen = inhalt.fragen.length, zKapitel = inhalt.kapitel.length;
+  const istFrage = (z) => z.startsWith("frage:");
+  const istKapitel = (z) => z.startsWith("kapitel:");
+  const antworten = a.rueckmeldungen.filter((r) => istFrage(r.ziel) && r.kommentar);
+  const kapitelUrteile = a.rueckmeldungen.filter((r) => istKapitel(r.ziel) && r.bewertung);
+  const widersprueche = kapitelUrteile.filter((r) => r.bewertung !== "stimmt");
   const personenZeilen = a.personen.map((pe) => {
     const r = a.rueckmeldungen.filter((x) => x.person_id === pe.id);
-    const bew = r.filter((x) => x.bewertung && !x.ziel.includes("#") && !x.ziel.includes(":") && x.ziel !== "allgemein");
-    const zaehl = (w) => bew.filter((x) => x.bewertung === w).length;
-    const fr = r.filter((x) => x.ziel.includes("#") && x.kommentar).length;
-    const sp = a.sprachnachrichten.filter((x) => x.person_id === pe.id).length;
-    return `<tr><td><strong>${esc(pe.name)}</strong></td><td class="zahl">${bew.length}/${gesamt}</td><td class="zahl">${zaehl("stimmt")}</td><td class="zahl">${zaehl("teilweise")}</td><td class="zahl">${zaehl("falsch")}</td><td class="zahl">${fr}/${fragenGesamt}</td><td class="zahl">${sp}</td><td>${datumText(pe.zuletzt_aktiv)}</td></tr>`;
+    const sp = a.sprachnachrichten.filter((x) => x.person_id === pe.id);
+    const fr = new Set([...r.filter((x) => istFrage(x.ziel) && x.kommentar).map((x) => x.ziel), ...sp.filter((x) => istFrage(x.ziel)).map((x) => x.ziel)]).size;
+    const ku = r.filter((x) => istKapitel(x.ziel) && x.bewertung);
+    const zaehl = (w) => ku.filter((x) => x.bewertung === w).length;
+    return `<tr><td><strong>${esc(pe.name)}</strong></td><td class="zahl">${fr}/${zFragen}</td><td class="zahl">${ku.length}/${zKapitel}</td><td class="zahl">${zaehl("stimmt")}</td><td class="zahl">${zaehl("teilweise")}</td><td class="zahl">${zaehl("falsch")}</td><td class="zahl">${sp.length}</td><td>${datumText(pe.zuletzt_aktiv)}</td></tr>`;
   }).join("");
 
   const filter = zustand.auswertungFilter;
-  const relevanteZiele = new Set();
-  const nimm = (ziel) => relevanteZiele.add(ziel);
-  if (filter === "widerspruch") widersprueche.forEach((r) => nimm(r.ziel));
-  if (filter === "antworten") antworten.forEach((r) => nimm(r.ziel));
-  if (filter === "kommentare") kommentare.forEach((r) => nimm(r.ziel));
-  if (filter === "sprach") a.sprachnachrichten.forEach((s) => nimm(s.ziel));
-  if (filter === "alle") { a.rueckmeldungen.forEach((r) => nimm(r.ziel)); a.sprachnachrichten.forEach((s) => nimm(s.ziel)); }
-
-  const eintragHtml = (ziel) => {
-    const [pid, fid] = ziel.split("#");
-    const p = inhalt.punkte[pid];
-    let kopf;
-    if (p) {
-      const frage = fid ? p.fragen.find((f) => f.id === fid) : null;
-      kopf = `<div class="eintrag-kopf"><span class="punkt-nr">${esc(p.nr)}</span><a href="${linkZu({ s: `k:${p.kapitel}`, p: p.id })}">${esc(p.titel)}</a></div>
-        ${frage ? `<div class="frage-text">Frage: ${esc(frage.text)}</div>` : ""}`;
-    } else if (ziel.startsWith("kapitel:")) {
-      const k = inhalt.kapitel.find((x) => x.id === ziel.slice(8));
-      kopf = `<div class="eintrag-kopf"><strong>Fehlt im Kapitel ${esc(k?.nr)}: ${esc(k?.titel)}</strong></div>`;
-    } else {
-      kopf = `<div class="eintrag-kopf"><strong>Allgemeine Anmerkungen</strong></div>`;
-    }
-    return `<div class="auswertung-eintrag">${kopf}${antwortZeilenHtml(ziel)}</div>`;
-  };
-
-  const kapitelVon = (ziel) => {
-    if (ziel === "allgemein") return "allgemein";
-    if (ziel.startsWith("kapitel:")) return ziel.slice(8);
-    return inhalt.punkte[ziel.split("#")[0]]?.kapitel || "allgemein";
-  };
-  const reihenfolge = (ziel) => {
-    const p = inhalt.punkte[ziel.split("#")[0]];
-    if (!p) return [999, 0];
-    const [k, n] = p.nr.split(".").map(Number);
-    return [k, n + (ziel.includes("#") ? 0.5 : 0)];
-  };
-  const sortiert = [...relevanteZiele].sort((x, y) => {
-    const [a1, a2] = reihenfolge(x), [b1, b2] = reihenfolge(y);
-    return a1 - b1 || a2 - b2;
-  });
-  const gruppen = [...inhalt.kapitel.map((k) => ({ id: k.id, titel: `${k.nr}. ${k.titel}` })), { id: "allgemein", titel: "Allgemein" }]
-    .map((g) => {
-      const ziele = sortiert.filter((z) => kapitelVon(z) === g.id);
-      return ziele.length ? `<section class="auswertung-gruppe"><h2>${esc(g.titel)}</h2>${ziele.map(eintragHtml).join("")}</section>` : "";
+  let abschnitte = "";
+  if (filter === "fragen") {
+    abschnitte = inhalt.fragen.map((f) => {
+      const zeilen = antwortZeilenHtml(`frage:${f.id}`);
+      return `<div class="auswertung-eintrag"><div class="eintrag-kopf"><span class="punkt-nr">F${f.nr}</span><a href="${linkZu({ s: `k:${f.kapitel}`, p: `frage-${f.id}` })}">${esc(f.text)}</a></div>
+        ${zeilen || `<div class="frage-text">Noch keine Antwort.</div>`}</div>`;
     }).join("");
+  } else if (filter === "kapitel") {
+    abschnitte = inhalt.kapitel.map((k) => {
+      const zeilen = antwortZeilenHtml(`kapitel:${k.id}`);
+      return `<div class="auswertung-eintrag"><div class="eintrag-kopf"><span class="punkt-nr">${k.nr}</span><a href="${linkZu({ s: `k:${k.id}` })}">${esc(k.titel)}</a></div>
+        ${zeilen || `<div class="frage-text">Noch keine Rückmeldung.</div>`}</div>`;
+    }).join("");
+  } else {
+    const allgemein = antwortZeilenHtml("allgemein");
+    abschnitte = allgemein ? `<div class="auswertung-eintrag"><div class="eintrag-kopf"><strong>Sonst noch was?</strong></div>${allgemein}</div>` : `<div class="leer">Noch keine allgemeinen Anmerkungen.</div>`;
+  }
 
-  return `<div class="inhalt-breite">
+  return `<div class="inhalt-breite" style="max-width:1080px">
     <header class="kapitel-kopf">
       <span class="oberzeile">Nur für Max</span>
       <h1>Auswertung</h1>
-      <p>Alle Rückmeldungen des Teams, live aus der Datenbank. Klick auf einen Punkt öffnet ihn mit allen Antworten im Zusammenhang.</p>
+      <p>Alle Rückmeldungen des Teams, live aus der Datenbank. Ein Klick auf eine Frage oder ein Kapitel öffnet es im Zusammenhang.</p>
     </header>
     <div class="auswertung-kennzahlen">
       <div class="karte"><strong>${a.personen.length}</strong><span>Personen</span></div>
-      <div class="karte"><strong>${new Set(a.rueckmeldungen.filter((r) => r.bewertung).map((r) => r.ziel)).size}/${gesamt}</strong><span>Punkte mit Bewertung</span></div>
-      <div class="karte"><strong>${widersprueche.length}</strong><span>Teilweise oder Stimmt nicht</span></div>
-      <div class="karte"><strong>${antworten.length}</strong><span>Antworten auf Fragen</span></div>
-      <div class="karte"><strong>${kommentare.length}</strong><span>Texte gesamt</span></div>
+      <div class="karte"><strong>${new Set(antworten.map((r) => r.ziel)).size}/${zFragen}</strong><span>Fragen mit Antwort</span></div>
+      <div class="karte"><strong>${new Set(kapitelUrteile.map((r) => r.ziel)).size}/${zKapitel}</strong><span>Kapitel bewertet</span></div>
+      <div class="karte"><strong>${widersprueche.length}</strong><span>Kapitel „Teilweise“ oder „Stimmt nicht“</span></div>
       <div class="karte"><strong>${a.sprachnachrichten.length}</strong><span>Sprachnachrichten</span></div>
     </div>
-    ${a.personen.length ? `<table class="tabelle"><thead><tr><th>Person</th><th>Bewertet</th><th>Stimmt</th><th>Teilweise</th><th>Stimmt nicht</th><th>Fragen</th><th>Sprachn.</th><th>Zuletzt aktiv</th></tr></thead><tbody>${personenZeilen}</tbody></table>` : `<div class="leer">Noch hat niemand den Link geöffnet und seinen Namen eingetragen.</div>`}
+    ${a.personen.length ? `<table class="tabelle"><thead><tr><th>Person</th><th>Fragen</th><th>Kapitel</th><th>Stimmt</th><th>Teilweise</th><th>Stimmt nicht</th><th>Sprachn.</th><th>Zuletzt aktiv</th></tr></thead><tbody>${personenZeilen}</tbody></table>` : `<div class="leer">Noch hat niemand den Link geöffnet und seinen Namen eingetragen.</div>`}
     <div class="filterleiste" style="margin-top:22px">
-      ${[["widerspruch", "Widersprüche"], ["antworten", "Antworten auf Fragen"], ["kommentare", "Alle Texte"], ["sprach", "Sprachnachrichten"], ["alle", "Alles"]]
+      ${[["fragen", "Antworten auf Fragen"], ["kapitel", "Kapitel-Rückmeldungen"], ["allgemein", "Sonst noch was"]]
         .map(([w, t]) => `<button class="filter-knopf ${filter === w ? "aktiv" : ""}" data-aktion="auswertung-filter" data-wert="${w}">${t}</button>`).join("")}
       <span style="flex:1"></span>
       <button class="knopf klein zweit" data-aktion="auswertung-neu">Neu laden</button>
+      <button class="knopf klein zweit" data-aktion="export-csv">Export Excel (CSV)</button>
       <button class="knopf klein zweit" data-aktion="export-json">Export JSON</button>
-      <button class="knopf klein zweit" data-aktion="export-csv">Export CSV</button>
     </div>
-    ${gruppen || `<div class="leer">Für diesen Filter gibt es noch nichts.</div>`}
+    ${abschnitte}
   </div>`;
 }
 
 function exportieren(art) {
   const a = zustand.auswertung;
   const inhalt = zustand.inhalt;
-  const zeilen = a.rueckmeldungen.map((r) => {
-    const [pid, fid] = r.ziel.split("#");
-    const p = inhalt.punkte[pid];
-    return {
-      person: personName(r.person_id), ziel: r.ziel, nr: p?.nr || "", punkt: p?.titel || r.ziel,
-      frage: fid ? p?.fragen.find((f) => f.id === fid)?.text || "" : "", bewertung: r.bewertung || "", kommentar: r.kommentar || "", geaendert: r.geaendert_am,
-    };
-  });
+  const beschreibe = (ziel) => {
+    if (ziel.startsWith("frage:")) { const f = inhalt.fragen.find((x) => `frage:${x.id}` === ziel); return { art: "Frage", nr: f ? `F${f.nr}` : "", text: f?.text || ziel }; }
+    if (ziel.startsWith("kapitel:")) { const k = inhalt.kapitel.find((x) => `kapitel:${x.id}` === ziel); return { art: "Kapitel", nr: k ? String(k.nr) : "", text: k?.titel || ziel }; }
+    return { art: "Allgemein", nr: "", text: "Sonst noch was" };
+  };
+  const zeilen = a.rueckmeldungen.map((r) => ({ person: personName(r.person_id), ...beschreibe(r.ziel), bewertung: r.bewertung ? BEWERTUNG[r.bewertung] : "", kommentar: r.kommentar || "", geaendert: r.geaendert_am }));
   let blob, name;
   if (art === "json") {
-    blob = new Blob([JSON.stringify({ exportiert: new Date().toISOString(), personen: a.personen, rueckmeldungen: zeilen, sprachnachrichten: a.sprachnachrichten }, null, 2)], { type: "application/json" });
+    blob = new Blob([JSON.stringify({ exportiert: new Date().toISOString(), personen: a.personen, rueckmeldungen: zeilen, sprachnachrichten: a.sprachnachrichten.map((s) => ({ ...s, person: personName(s.person_id), ...beschreibe(s.ziel) })) }, null, 2)], { type: "application/json" });
     name = "tvi-rueckmeldungen.json";
   } else {
-    const kopf = ["person", "nr", "punkt", "frage", "bewertung", "kommentar", "geaendert", "ziel"];
+    const kopf = ["person", "art", "nr", "text", "bewertung", "kommentar", "geaendert"];
     const csv = [kopf.join(";"), ...zeilen.map((z) => kopf.map((k) => `"${String(z[k] ?? "").replace(/"/g, '""')}"`).join(";"))].join("\n");
     blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" });
     name = "tvi-rueckmeldungen.csv";
@@ -978,12 +936,12 @@ async function aufnahmeFertig() {
     meldung("Sprachnachricht gespeichert.");
   } catch (e) {
     bereich.innerHTML = `${sprachKnopfHtml()} <span class="fehlermeldung">Nicht gespeichert: ${esc(e.message)}</span>`;
-    zwischenspeicherFuerNotfall(a.ziel, blob);
+    notfallDatei(a.ziel, blob);
   }
 }
 
-function zwischenspeicherFuerNotfall(ziel, blob) {
-  // Letzter Ausweg: Datei herunterladen, damit nichts verloren geht.
+function notfallDatei(ziel, blob) {
+  // Letzter Ausweg: Datei anbieten, damit nichts verloren geht.
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
   link.download = `sprachnachricht-${ziel.replace(/[^a-z0-9-]/gi, "_")}.${blob.type.includes("mp4") ? "m4a" : "webm"}`;
@@ -1019,8 +977,7 @@ async function sprachnachrichtHochladen(ziel, blob, mime, dauer, fortschrittMeld
 
 function aufnahmenAktualisieren(ziel) {
   for (const el of $$(`[data-aufnahmen="${CSS.escape(ziel)}"]`)) el.innerHTML = aufnahmenHtml(ziel);
-  const frage = document.querySelector(`[data-frage="${CSS.escape(ziel)}"]`);
-  if (frage) frage.classList.toggle("beantwortet", istBeantwortet(ziel));
+  for (const frage of $$(`[data-frage="${CSS.escape(ziel)}"]`)) frage.classList.toggle("beantwortet", istBeantwortet(ziel));
   fortschrittAnzeigen();
 }
 
@@ -1076,18 +1033,17 @@ async function sprachLoeschen(id, ziel) {
 
 let grossbild = null;
 
-async function grossbildOeffnen(punktId, index) {
-  const p = zustand.inhalt.punkte[punktId];
-  if (!p?.bilder.length) return;
-  grossbild = { p, index: Number(index) || 0, original: false };
+function grossbildOeffnen(liste, index) {
+  if (!liste.length) return;
+  grossbild = { liste, index: Number(index) || 0, original: false };
   const el = document.createElement("div");
   el.className = "grossbild";
   el.setAttribute("role", "dialog");
   el.setAttribute("aria-modal", "true");
   el.innerHTML = `<div class="grossbild-kopf">
       <span class="titel" data-gb-titel></span>
-      ${p.bilder.length > 1 ? `<button data-aktion="gb-zurueck" aria-label="Vorheriges Bild">${ICON.links}</button><button data-aktion="gb-weiter" aria-label="Nächstes Bild">${ICON.rechts}</button>` : ""}
-      <button data-aktion="gb-zoom" data-gb-zoom>Originalgröße</button>
+      ${liste.length > 1 ? `<button data-aktion="gb-zurueck" aria-label="Vorheriges Bild">${ICON.links}</button><button data-aktion="gb-weiter" aria-label="Nächstes Bild">${ICON.rechts}</button>` : ""}
+      <button data-aktion="gb-zoom">Originalgröße</button>
       <button data-aktion="gb-zu" aria-label="Schließen">${ICON.x} Schließen</button>
     </div>
     <div class="grossbild-flaeche" data-gb-flaeche><img alt="" data-gb-bild></div>`;
@@ -1098,12 +1054,18 @@ async function grossbildOeffnen(punktId, index) {
 
 async function grossbildBild() {
   if (!grossbild) return;
-  const b = grossbild.p.bilder[grossbild.index];
-  $("[data-gb-titel]").textContent = `${grossbild.p.nr} ${grossbild.p.titel} · ${b.t}${grossbild.p.bilder.length > 1 ? ` (${grossbild.index + 1}/${grossbild.p.bilder.length})` : ""}`;
+  const b = grossbild.liste[grossbild.index];
+  $("[data-gb-titel]").textContent = `${b.titel}${grossbild.liste.length > 1 ? ` (${grossbild.index + 1}/${grossbild.liste.length})` : ""}`;
   const img = $("[data-gb-bild]");
   img.removeAttribute("src");
   $("[data-gb-flaeche]").scrollTo(0, 0);
   img.src = await bildUrl(b.f);
+}
+
+function grossbildBlaettern(schritt) {
+  const n = grossbild.liste.length;
+  grossbild.index = (grossbild.index + schritt + n) % n;
+  grossbildBild();
 }
 
 function grossbildSchliessen() {
@@ -1131,9 +1093,7 @@ function meldung(text) {
 function nameDialog() {
   return new Promise((fertig) => {
     const el = document.createElement("div");
-    el.className = "grossbild";
-    el.style.placeItems = "center";
-    el.style.display = "grid";
+    el.className = "grossbild namensdialog";
     el.innerHTML = `<div class="karte" style="max-width:440px;width:calc(100vw - 32px);color:var(--tinte)">
       <h2>Kurz noch dein Name</h2>
       ${nameFormHtml("Speichern")}
@@ -1170,6 +1130,18 @@ async function personSicherstellen() {
   return nameDialog();
 }
 
+function kommentarAufklappen(block) {
+  const ziel = block.dataset.ziel;
+  const knopf = $("[data-aktion='kommentar-auf']", block);
+  if (!knopf) return;
+  const feld = document.createElement("textarea");
+  feld.className = "eingabe";
+  feld.rows = 3;
+  feld.dataset.eingabe = ziel;
+  feld.placeholder = "Was ist anders oder fehlt? (freiwillig)";
+  knopf.replaceWith(feld);
+}
+
 // ------------------------------------------------------------------ Ereignisse
 
 document.addEventListener("click", async (e) => {
@@ -1183,21 +1155,21 @@ document.addEventListener("click", async (e) => {
 
   if (aktion === "urteil") {
     if (!(await personSicherstellen())) return;
-    const karte = el.closest(".punkt");
-    const id = karte.dataset.punktId;
-    const neu = bewertungVon(id) === el.dataset.wert ? null : el.dataset.wert;
-    setzeRueck(id, { bewertung: neu });
-    punktStatusAnzeigen(id);
+    const block = el.closest(".urteil");
+    const ziel = block.dataset.ziel;
+    const neu = bewertungVon(ziel) === el.dataset.wert ? null : el.dataset.wert;
+    setzeRueck(ziel, { bewertung: neu });
+    urteilAnzeigen(ziel);
     fortschrittAnzeigen();
     speichernPlanen(150);
     if (neu === "teilweise" || neu === "falsch") {
-      const block = $(".urteil .eingabe-block", karte);
-      if ($("[data-aktion='kommentar-auf']", block)) kommentarAufklappen(block);
-      $("textarea", block)?.focus();
+      const eingabe = $(".eingabe-block", block);
+      kommentarAufklappen(eingabe);
+      $("textarea", eingabe)?.focus();
     }
     return;
   }
-  if (aktion === "kommentar-auf") { kommentarAufklappen(el.closest(".eingabe-block")); $("textarea", el.closest(".eingabe-block"))?.focus(); return; }
+  if (aktion === "kommentar-auf") { const block = el.closest(".eingabe-block"); kommentarAufklappen(block); $("textarea", block)?.focus(); return; }
 
   if (aktion === "aufnehmen") {
     if (!(await personSicherstellen())) return;
@@ -1210,27 +1182,15 @@ document.addEventListener("click", async (e) => {
   if (aktion === "abspielen") { abspielen(el); return; }
   if (aktion === "sprach-loeschen") { sprachLoeschen(el.dataset.id, el.dataset.ziel); return; }
 
-  if (aktion === "grossbild") { grossbildOeffnen(el.dataset.punkt, el.dataset.index); return; }
-  if (aktion === "bild-wechseln") {
-    const p = zustand.inhalt.punkte[el.dataset.punkt];
-    const b = p.bilder[Number(el.dataset.index)];
-    const karte = el.closest(".punkt");
-    const rahmen = $(".bild-rahmen", karte);
-    rahmen.dataset.index = el.dataset.index;
-    const img = $("img", rahmen);
-    img.alt = b.t;
-    img.src = await bildUrl(b.v);
-    $("[data-bildtitel]", karte).textContent = b.t;
-    for (const v of $$(".vorschaubild", karte)) v.classList.toggle("aktiv", v === el);
+  if (aktion === "galerie") {
+    const k = zustand.inhalt.kapitel.find((x) => x.id === el.dataset.kapitel);
+    grossbildOeffnen(galerieVon(k), el.dataset.index);
     return;
   }
+  if (aktion === "bild-einzeln") { grossbildOeffnen([{ f: el.dataset.f, titel: el.dataset.t }], 0); return; }
   if (aktion === "gb-zu") { grossbildSchliessen(); return; }
-  if (aktion === "gb-weiter" || aktion === "gb-zurueck") {
-    const n = grossbild.p.bilder.length;
-    grossbild.index = (grossbild.index + (aktion === "gb-weiter" ? 1 : n - 1)) % n;
-    grossbildBild();
-    return;
-  }
+  if (aktion === "gb-weiter") { grossbildBlaettern(1); return; }
+  if (aktion === "gb-zurueck") { grossbildBlaettern(-1); return; }
   if (aktion === "gb-zoom") {
     grossbild.original = !grossbild.original;
     $("[data-gb-flaeche]").classList.toggle("original", grossbild.original);
@@ -1245,26 +1205,13 @@ document.addEventListener("click", async (e) => {
   if (aktion === "export-csv") { exportieren("csv"); return; }
 });
 
-function kommentarAufklappen(block) {
-  const ziel = block.dataset.ziel;
-  const knopf = $("[data-aktion='kommentar-auf']", block);
-  if (!knopf) return;
-  const feld = document.createElement("textarea");
-  feld.className = "eingabe";
-  feld.rows = 3;
-  feld.dataset.eingabe = ziel;
-  feld.placeholder = "Was ist anders, was fehlt? (freiwillig)";
-  knopf.replaceWith(feld);
-}
-
 document.addEventListener("input", async (e) => {
   const feld = e.target;
   if (feld.matches("[data-eingabe]")) {
     if (!zustand.person && !(await personSicherstellen())) return;
     const ziel = feld.dataset.eingabe;
     setzeRueck(ziel, { kommentar: feld.value });
-    const frage = feld.closest("[data-frage]");
-    if (frage) frage.classList.toggle("beantwortet", istBeantwortet(ziel));
+    for (const frage of $$(`[data-frage="${CSS.escape(ziel)}"]`)) frage.classList.toggle("beantwortet", istBeantwortet(ziel));
     speichernPlanen();
     fortschrittAnzeigen();
     return;
@@ -1307,8 +1254,8 @@ document.addEventListener("submit", async (e) => {
 document.addEventListener("keydown", (e) => {
   if (!grossbild) return;
   if (e.key === "Escape") grossbildSchliessen();
-  if (e.key === "ArrowRight" && grossbild.p.bilder.length > 1) { grossbild.index = (grossbild.index + 1) % grossbild.p.bilder.length; grossbildBild(); }
-  if (e.key === "ArrowLeft" && grossbild.p.bilder.length > 1) { grossbild.index = (grossbild.index + grossbild.p.bilder.length - 1) % grossbild.p.bilder.length; grossbildBild(); }
+  if (e.key === "ArrowRight" && grossbild.liste.length > 1) grossbildBlaettern(1);
+  if (e.key === "ArrowLeft" && grossbild.liste.length > 1) grossbildBlaettern(-1);
 });
 
 window.addEventListener("hashchange", () => {
@@ -1343,8 +1290,7 @@ async function start() {
   } catch {
     meldung("Deine bisherigen Antworten konnten gerade nicht geladen werden. Neue Antworten werden trotzdem gespeichert.");
   }
-  if (zustand.admin) auswertungLaden().then(() => { if (zustand.ansicht.s.startsWith("k:")) zeigeAnsicht(); }).catch(() => {});
-  // Schlüssel bleibt im Link, damit Lesezeichen funktionieren.
+  if (zustand.admin) auswertungLaden().then(() => { if (/^k:|^fragen$/.test(zustand.ansicht.s)) zeigeAnsicht(); }).catch(() => {});
   if (!hashWerte().s) history.replaceState(null, "", linkZu({ s: "start" }));
   rahmenZeichnen();
   zeigeAnsicht();

@@ -412,6 +412,56 @@ mark { background: var(--minze); color: inherit; border-radius: 3px; padding: 0 
   max-width: calc(100vw - 32px);
 }
 
+/* ------------------------------------------------------------- Kompakte Fassung: Zusammenfassung, Fragen, Galerie */
+
+.zusammenfassung { background: var(--weiss); border: 1px solid var(--linie); border-radius: 18px; padding: 22px 22px 0; overflow: hidden; margin: 0 0 26px; }
+.zusammenfassung-kopf { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.zusammenfassung h2 { font-family: var(--serif); font-weight: 400; font-size: 30px; margin: 0; line-height: 1.1; }
+.zusammenfassung ul { margin: 14px 0 18px; padding-left: 20px; font-size: 16px; }
+.zusammenfassung li { margin: 0 0 8px; }
+.zusammenfassung li::marker { color: var(--gruen); }
+.zusammenfassung .urteil { margin: 0 -22px; }
+.zusammenfassung .antworten-andere { margin: 0 0 18px; }
+.abschnitt-titel { display: flex; align-items: center; gap: 8px; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--wald); font-weight: 700; margin: 0 0 12px; }
+.kapitel-fragen { margin: 0 0 30px; }
+.gruppen-titel { font-family: var(--serif); font-weight: 400; font-size: 28px; margin: 26px 0 10px; }
+.frage-karte {
+  display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start;
+  background: var(--weiss); border: 1px solid var(--linie); border-radius: 16px; padding: 18px 20px; margin: 0 0 14px;
+  scroll-margin-top: calc(var(--kopf-hoehe) + 16px);
+}
+.frage-karte.beantwortet { border-color: var(--minze); background: linear-gradient(0deg, var(--weiss), var(--weiss)) padding-box, var(--minze) border-box; }
+.frage-karte.beantwortet .frage-nr::after { content: " · beantwortet"; color: var(--gruen); }
+.frage-karte.markiert, .galerie-karte.markiert, .detail.markiert { outline: 3px solid var(--gruen-hell); border-color: var(--gruen); }
+.frage-nr { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--gruen); }
+.frage-nr a { color: var(--grau); text-transform: none; letter-spacing: 0; font-weight: 600; }
+.frage-karte h3 { margin: 6px 0 6px; font-size: 17px; line-height: 1.4; font-weight: 650; }
+.kontext { margin: 0 0 10px; color: var(--grau); font-size: 14px; }
+.frage-bild { position: relative; border: 1px solid var(--linie); border-radius: 10px; overflow: hidden; padding: 0; background: var(--papier); cursor: zoom-in; }
+.frage-bild img { width: 100%; height: 190px; object-fit: cover; object-position: top left; }
+.frage-bild img:not([src]) { background: var(--papier-2); }
+.frage-bild .lupe { position: absolute; right: 8px; bottom: 8px; background: rgba(12, 22, 20, 0.78); color: var(--weiss); border-radius: 999px; width: 28px; height: 28px; display: grid; place-items: center; }
+.galerie-block { margin: 0 0 30px; }
+.galerie { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.galerie-karte {
+  display: grid; gap: 6px; align-content: start; text-align: left; padding: 0 0 12px; border: 1px solid var(--linie); border-radius: 14px;
+  background: var(--weiss); overflow: hidden; cursor: zoom-in; color: var(--tinte); scroll-margin-top: calc(var(--kopf-hoehe) + 16px);
+}
+.galerie-karte:hover { border-color: var(--gruen); }
+.galerie-bild { display: block; background: var(--papier); border-bottom: 1px solid var(--linie); }
+.galerie-bild img { width: 100%; height: 170px; object-fit: cover; object-position: top left; }
+.galerie-bild img:not([src]) { background: var(--papier-2); }
+.galerie-titel { font-weight: 650; font-size: 14px; padding: 4px 12px 0; line-height: 1.35; }
+.galerie-text { font-size: 12.5px; color: var(--grau); padding: 0 12px; line-height: 1.45; }
+.details-admin { margin: 0 0 30px; }
+.detail { background: var(--weiss); border: 1px solid var(--linie); border-radius: 12px; margin: 0 0 8px; scroll-margin-top: calc(var(--kopf-hoehe) + 16px); }
+.detail summary { cursor: pointer; padding: 10px 14px; font-weight: 600; display: flex; align-items: center; gap: 10px; list-style: none; }
+.detail summary::-webkit-details-marker { display: none; }
+.detail summary .punkt-nr { min-width: 40px; height: 26px; font-size: 12px; }
+.detail-hinweis { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--bernstein); font-size: 12px; }
+.detail-inhalt { padding: 0 16px 12px; }
+.namensdialog { place-items: center; display: grid; }
+
 /* ------------------------------------------------------------- Mobil */
 
 @media (max-width: 1180px) {
@@ -449,4 +499,13 @@ mark { background: var(--minze); color: inherit; border-radius: 3px; padding: 0 
   .fortschritt-kopf { display: none; }
   .marke-text strong { font-size: 14px; }
   .urteil-knopf { flex: 1 1 auto; justify-content: center; padding: 0 10px; }
+}
+@media (max-width: 860px) {
+  .frage-karte { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+  .frage-bild { order: -1; }
+  .frage-bild img { height: 150px; }
+  .zusammenfassung { padding: 18px 16px 0; }
+  .zusammenfassung .urteil { margin: 0 -16px; }
+  .zusammenfassung h2 { font-size: 26px; }
+  .galerie { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 }
