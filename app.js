@@ -318,7 +318,7 @@ function fortschrittAnzeigen() {
   const kopf = $("#kopf-fortschritt");
   if (kopf) {
     kopf.innerHTML = `<div class="fortschritt-balken" title="${f.bewertet} von ${f.gesamt} Punkten bewertet"><i style="width:${prozent}%"></i></div>
-      <span class="text">${prozent} % · Fragen ${f.beantwortet}/${f.fragen}</span>`;
+      <span class="text">Punkte ${f.bewertet}/${f.gesamt} · Fragen ${f.beantwortet}/${f.fragen}</span>`;
   }
   for (const k of zustand.inhalt.kapitel) {
     const el = $(`[data-nav-kapitel="${k.id}"] .zaehler`);
