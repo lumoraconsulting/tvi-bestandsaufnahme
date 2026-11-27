@@ -63,6 +63,8 @@ body {
 }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
+button, a, summary, label { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.knopf:active, .urteil-knopf:active, .sprach-knopf:active, .hl-knopf:active, .filter-knopf:active { transform: scale(0.97); }
 a { color: var(--wald); }
 img { max-width: 100%; display: block; }
 :focus-visible { outline: 2px solid var(--gruen); outline-offset: 2px; }
@@ -196,11 +198,22 @@ img { max-width: 100%; display: block; }
 .knopf.klein { height: 36px; padding: 0 14px; font-size: 13px; border-radius: 10px; }
 .knopf[disabled] { opacity: 0.5; cursor: default; }
 .hinweis-klein { font-size: 13px; color: var(--grau); margin: 10px 0 0; }
-.ablauf-grafik { width: 100%; height: auto; margin-top: 6px; }
+.ablauf-liste { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; counter-reset: ablauf; }
+.ablauf-liste li {
+  counter-increment: ablauf; position: relative; min-width: 0; line-height: 1.35;
+  border: 1px solid var(--linie-2); border-radius: 12px; background: var(--weiss); padding: 9px 12px 9px 46px;
+}
+.ablauf-liste li.hell { background: var(--gruen-hell); border-color: var(--minze); }
+.ablauf-liste li::before {
+  content: counter(ablauf); position: absolute; left: 11px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; border-radius: 50%;
+  background: var(--wald); color: var(--weiss); display: grid; place-items: center; font-size: 12px; font-weight: 700;
+}
+.ablauf-liste b { font-size: 14px; font-weight: 650; }
+.ablauf-liste span { font-size: 13px; color: var(--grau); margin-left: 6px; }
 .kapitel-kacheln { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-top: 20px; }
 .kapitel-kachel {
   text-align: left; border: 1px solid var(--linie); background: var(--weiss); border-radius: var(--radius); padding: 16px;
-  display: grid; gap: 6px; color: var(--tinte);
+  display: grid; gap: 6px; color: var(--tinte); text-decoration: none;
 }
 .kapitel-kachel:hover { border-color: var(--gruen); }
 .kapitel-kachel .nr { font-size: 12px; color: var(--grau); font-weight: 600; }
@@ -376,13 +389,15 @@ mark { background: var(--minze); color: inherit; border-radius: 3px; padding: 0 
 /* ------------------------------------------------------------- Großansicht */
 
 .grossbild {
-  position: fixed; inset: 0; z-index: 80; background: rgba(7, 9, 8, 0.86);
+  position: fixed; inset: 0; z-index: 80; background: rgba(7, 9, 8, 0.97);
   display: grid; grid-template-rows: auto 1fr; color: var(--weiss);
 }
 .grossbild-kopf { display: flex; align-items: center; gap: 12px; padding: 12px 18px; }
 .grossbild-kopf .titel { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grossbild-knoepfe { display: inline-flex; align-items: center; gap: 8px; flex: none; }
 .grossbild-kopf button { border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(255, 255, 255, 0.08); color: var(--weiss); border-radius: 10px; height: 38px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; }
-.grossbild-flaeche { overflow: auto; padding: 0 18px 30px; -webkit-overflow-scrolling: touch; }
+.grossbild-kopf button.aktiv { background: rgba(255, 255, 255, 0.24); }
+.grossbild-flaeche { overflow: auto; padding: 0 18px 30px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 .grossbild-flaeche img { margin: 0 auto; max-width: min(1440px, 100%); border-radius: 10px; background: var(--weiss); }
 .grossbild-flaeche.original img { max-width: none; }
 
@@ -392,6 +407,7 @@ mark { background: var(--minze); color: inherit; border-radius: 3px; padding: 0 
 .auswertung-kennzahlen .karte { padding: 14px 16px; }
 .auswertung-kennzahlen strong { display: block; font-size: 26px; font-weight: 650; }
 .auswertung-kennzahlen span { font-size: 12.5px; color: var(--grau); }
+.tabelle-rahmen { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .tabelle { width: 100%; border-collapse: collapse; font-size: 14px; background: var(--weiss); border-radius: 12px; overflow: hidden; border: 1px solid var(--linie); }
 .tabelle th, .tabelle td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--linie); }
 .tabelle th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--grau); background: var(--papier); }
@@ -460,31 +476,41 @@ mark { background: var(--minze); color: inherit; border-radius: 3px; padding: 0 
 .detail summary .punkt-nr { min-width: 40px; height: 26px; font-size: 12px; }
 .detail-hinweis { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--bernstein); font-size: 12px; }
 .detail-inhalt { padding: 0 16px 12px; }
-.namensdialog { place-items: center; display: grid; }
+.namensdialog { display: grid; grid-template-rows: none; place-items: center; align-content: center; padding: 16px; }
 
 /* ------------------------------------------------------------- Mobil */
+
+.handy-leiste, .nur-handy { display: none; }
 
 @media (max-width: 1180px) {
   .punkt-inhalt { grid-template-columns: minmax(0, 1fr); }
   .bildspalte .klebend { position: static; }
   .start-raster { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 960px), (pointer: coarse) {
+  /* Ab 16px zoomt Safari auf dem iPhone beim Antippen nicht ins Feld. */
+  .eingabe, .suche input { font-size: 16px; }
+}
 @media (max-width: 960px) {
   :root { --kopf-hoehe: 58px; }
-  .kopf { padding: 0 12px; gap: 10px; }
-  .kopf-menue { display: inline-grid; place-items: center; }
+  .kopf { padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); gap: 10px; }
+  .kopf-menue { display: inline-grid; place-items: center; width: 44px; height: 44px; }
   .kopf-mitte { display: none; }
   .fortschritt-balken { width: 64px; }
   .marke-text span { display: none; }
   .rahmen { grid-template-columns: minmax(0, 1fr); }
   .seitenleiste {
-    position: fixed; top: var(--kopf-hoehe); left: 0; bottom: 0; z-index: 50; width: min(330px, 88vw); height: auto;
+    /* align-self zurücksetzen: sonst schiebt der Browser die lange Leiste nach oben über die Kopfleiste. */
+    position: fixed; top: var(--kopf-hoehe); left: 0; bottom: 0; z-index: 50; width: min(330px, 88vw); height: auto; align-self: normal;
     background: var(--papier); transform: translateX(-102%); transition: transform 0.25s ease; border-right: 1px solid var(--linie);
+    padding-bottom: calc(40px + env(safe-area-inset-bottom)); overscroll-behavior: contain;
   }
+  .menue-offen { overflow: hidden; }
   .menue-offen .seitenleiste { transform: none; }
   .menue-offen .schleier { display: block; position: fixed; inset: var(--kopf-hoehe) 0 0 0; z-index: 45; background: rgba(7, 9, 8, 0.35); }
   .seitenleiste .suche { display: block; margin: 0 4px 10px; width: auto; }
-  .hauptbereich { padding: 18px 12px 110px; }
+  .nav-eintrag { padding: 11px 10px; }
+  .hauptbereich { padding: 18px max(12px, env(safe-area-inset-right)) calc(100px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
   .punkt-kopf { padding: 16px 14px 0; }
   .punkt-inhalt { padding: 14px 14px 4px; }
   .fragen-block { margin: 6px 14px 0; }
@@ -492,14 +518,70 @@ mark { background: var(--minze); color: inherit; border-radius: 3px; padding: 0 
   .antworten-andere { margin: 0 14px 14px; }
   .person-chip span.name { display: none; }
   .person-chip { padding: 4px; }
+  .person-chip .kreis { width: 34px; height: 34px; }
   .speicher-status span { display: none; }
+  .nur-gross { display: none; }
+  .nur-handy { display: inline; }
+
+  /* Untere Leiste: Kapitel vor und zurück, immer mit dem Daumen erreichbar. */
+  .handy-leiste {
+    display: flex; align-items: center; gap: 10px;
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 35;
+    padding: 8px max(12px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    background: rgba(238, 241, 240, 0.94); backdrop-filter: saturate(140%) blur(10px); -webkit-backdrop-filter: saturate(140%) blur(10px);
+    border-top: 1px solid var(--linie);
+  }
+  .tippt .handy-leiste { display: none; }
+  .hl-knopf {
+    height: 46px; min-width: 46px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    border-radius: 12px; border: 1px solid var(--linie-2); background: var(--weiss); color: var(--wald); font-weight: 650; text-decoration: none;
+  }
+  .hl-weiter { background: var(--wald); border-color: var(--wald); color: var(--weiss); padding: 0 16px; }
+  .hl-mitte { flex: 1; min-width: 0; display: grid; text-align: center; line-height: 1.25; }
+  .hl-mitte strong { font-size: 13px; font-weight: 650; }
+  .hl-mitte span { font-size: 12px; color: var(--grau); }
+  .naechstes { display: none; }
+  .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
+
+  /* Größere Tippflächen */
+  .sprach-knopf { height: 44px; padding: 0 16px; font-size: 14px; }
+  .textknopf { padding: 10px 4px; font-size: 14px; }
+  .aufnahme { padding: 4px 8px 4px 4px; font-size: 13px; }
+  .aufnahme button { width: 36px; height: 36px; }
+  .aufnahme button.loeschen { width: 32px; height: 32px; }
+  .aufnahme-laeuft { padding: 5px 6px 5px 14px; font-size: 14px; }
+  .aufnahme-laeuft button { height: 36px; padding: 0 14px; font-size: 13.5px; }
+  .filter-knopf { padding: 9px 14px; }
+
+  /* Screenshots als Wischleiste statt langer Liste */
+  .galerie {
+    display: grid; grid-auto-flow: column; grid-auto-columns: 84%; grid-template-columns: none; gap: 12px;
+    overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain;
+    margin: 0 -12px; padding: 2px 12px 8px; scroll-padding: 0 12px; scrollbar-width: none;
+  }
+  .galerie::-webkit-scrollbar { display: none; }
+  .galerie-karte { scroll-snap-align: start; }
+  .galerie-bild img { height: 210px; }
+
+  /* Großansicht: oben Titel und Schließen, unten Blättern und Zoom */
+  .grossbild-kopf { padding: calc(10px + env(safe-area-inset-top)) 12px 10px; }
+  .grossbild-kopf .titel { font-size: 14px; }
+  .grossbild-flaeche { padding: 0 10px calc(90px + env(safe-area-inset-bottom)); }
+  .grossbild [data-aktion="gb-zurueck"], .grossbild [data-aktion="gb-weiter"], .grossbild [data-aktion="gb-zoom"] {
+    position: fixed; bottom: calc(16px + env(safe-area-inset-bottom)); height: 48px; z-index: 2;
+    background: rgba(20, 26, 24, 0.92); border-color: rgba(255, 255, 255, 0.3); justify-content: center;
+  }
+  .grossbild [data-aktion="gb-zurueck"] { left: 16px; width: 56px; }
+  .grossbild [data-aktion="gb-weiter"] { right: 16px; width: 56px; }
+  .grossbild [data-aktion="gb-zoom"] { left: 50%; transform: translateX(-50%); padding: 0 16px; }
+  .grossbild [data-aktion="gb-zoom"].aktiv { background: rgba(60, 70, 66, 0.95); }
+
+  .tabelle-rahmen { margin: 0 -12px; padding: 0 12px; }
+  .tabelle { min-width: 680px; }
+  /* Über der Tastatur bleiben, statt mittig dahinter zu verschwinden */
+  .namensdialog { align-content: start; padding-top: max(10vh, calc(16px + env(safe-area-inset-top))); }
 }
 @media (min-width: 961px) { .seitenleiste .suche { display: none; } }
-@media (max-width: 520px) {
-  .fortschritt-kopf { display: none; }
-  .marke-text strong { font-size: 14px; }
-  .urteil-knopf { flex: 1 1 auto; justify-content: center; padding: 0 10px; }
-}
 @media (max-width: 860px) {
   .frage-karte { grid-template-columns: minmax(0, 1fr); padding: 16px; }
   .frage-bild { order: -1; }
@@ -507,5 +589,26 @@ mark { background: var(--minze); color: inherit; border-radius: 3px; padding: 0 
   .zusammenfassung { padding: 18px 16px 0; }
   .zusammenfassung .urteil { margin: 0 -16px; }
   .zusammenfassung h2 { font-size: 26px; }
-  .galerie { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+}
+@media (max-width: 600px) {
+  .fortschritt-kopf { display: none; }
+  .marke-text strong { font-size: 14px; }
+  .start-held { border-radius: 18px; padding: 24px 20px; }
+  .start-held p { font-size: 15.5px; }
+  .kennzahlen { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .kennzahl { min-width: 0; padding: 10px; }
+  .kennzahl strong { font-size: 18px; white-space: nowrap; }
+  .kennzahl span { display: block; font-size: 11.5px; line-height: 1.3; }
+  .karte { padding: 18px 16px; }
+  .karte h2 { font-size: 25px; }
+  .name-zeile input { min-width: 0; flex-basis: 100%; }
+  .name-zeile .knopf { flex: 1 1 100%; }
+  .kapitel-kacheln { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .kapitel-kachel { padding: 14px; }
+  .kapitel-kopf h1 { font-size: 32px; }
+  .kapitel-kopf p { font-size: 15px; }
+  .zusammenfassung ul { font-size: 15.5px; padding-left: 18px; }
+  .urteil-knoepfe { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .urteil-knopf { flex-direction: column; justify-content: center; gap: 3px; height: 60px; padding: 0 4px; font-size: 13.5px; }
+  .frage-karte h3 { font-size: 16.5px; }
 }

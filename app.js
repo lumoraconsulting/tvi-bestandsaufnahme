@@ -326,6 +326,10 @@ function fortschrittAnzeigen() {
   }
   const fragenZaehler = $("[data-nav-fragen] .zaehler");
   if (fragenZaehler) fragenZaehler.textContent = `${f.beantwortet}/${f.fragen}`;
+  for (const el of $$("[data-hl-status]")) {
+    const k = zustand.inhalt.kapitel.find((x) => x.id === el.dataset.hlStatus);
+    if (k) el.textContent = handyStatusText(k);
+  }
 }
 
 function urteilAnzeigen(ziel) {
@@ -446,9 +450,9 @@ function startHtml() {
       <h1>Euer Entwurf, so wie ich ihn <em>verstanden habe.</em></h1>
       <p>Moin! Ich habe mir euren TVI-Entwurf komplett angeschaut, jede Seite und den Code dahinter. Bevor wir neu aufbauen, brauche ich euren kurzen Blick drauf: Habe ich die Abläufe richtig verstanden, und wie ist es bei ein paar Punkten fachlich gemeint?</p>
       <div class="kennzahlen">
-        <div class="kennzahl"><strong>${z.kapitel}</strong><span>kurze Zusammenfassungen</span></div>
+        <div class="kennzahl"><strong>${z.kapitel}</strong><span>kurze Zusammen&shy;fassungen</span></div>
         <div class="kennzahl"><strong>${z.fragen}</strong><span>Fragen von mir</span></div>
-        <div class="kennzahl"><strong>ca. 1 Std.</strong><span>Zeitaufwand</span></div>
+        <div class="kennzahl"><strong>ca.&nbsp;1&nbsp;Std.</strong><span>Zeitaufwand</span></div>
       </div>
     </section>
     <div class="start-raster">
@@ -497,24 +501,7 @@ function ablaufGrafik() {
     ["Erstkontakt, Termin", "Reaktionsfrist läuft"], ["Beratung, Unterlagen", "KI liest Dokumente aus"], ["Finanzierung, Bank", "Einreichung, Zusage"],
     ["Abschluss", "Provisionsfall entsteht"], ["Provision, Buchhaltung", "VA prüft, GF gibt frei"], ["Aftersales", "Präsent, Bewertung"],
   ];
-  const breite = 200, hoehe = 66, abstand = 22, proZeile = 3;
-  const kaesten = schritte.map(([titel, text], i) => {
-    const zeile = Math.floor(i / proZeile), spalte = i % proZeile;
-    const x = 10 + spalte * (breite + abstand), y = 10 + zeile * (hoehe + 34);
-    const pfeil = spalte < proZeile - 1 && i < schritte.length - 1
-      ? `<path d="M${x + breite + 3} ${y + hoehe / 2}h${abstand - 7}" stroke="#0E8F79" stroke-width="2" marker-end="url(#spitze)"/>`
-      : i < schritte.length - 1
-        ? `<path d="M${x + breite / 2} ${y + hoehe + 3}v10H${10 + breite / 2}v14" fill="none" stroke="#0E8F79" stroke-width="2" marker-end="url(#spitze)" stroke-dasharray="4 3"/>`
-        : "";
-    return `<g><rect x="${x}" y="${y}" width="${breite}" height="${hoehe}" rx="12" fill="${i < 2 ? "#DDF5EE" : "#FFFFFF"}" stroke="#CBD3D0"/>
-      <text x="${x + 12}" y="${y + 26}" font-size="13" font-weight="650" fill="#0C1614">${i + 1}. ${esc(titel)}</text>
-      <text x="${x + 12}" y="${y + 46}" font-size="12" fill="#5C6764">${esc(text)}</text></g>${pfeil}`;
-  });
-  const zeilen = Math.ceil(schritte.length / proZeile);
-  return `<svg class="ablauf-grafik" viewBox="0 0 ${20 + proZeile * breite + (proZeile - 1) * abstand} ${10 + zeilen * (hoehe + 34)}" role="img" aria-label="Ablauf eines Falls">
-    <defs><marker id="spitze" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#0E8F79"/></marker></defs>
-    ${kaesten.join("")}
-  </svg>
+  return `<ol class="ablauf-liste">${schritte.map(([titel, text], i) => `<li class="${i < 2 ? "hell" : ""}"><b>${esc(titel)}</b><span>${esc(text)}</span></li>`).join("")}</ol>
   <p class="hinweis-klein">Daneben: KAM betreut die Makler, die Vertriebsassistenz unterstützt, die Geschäftsführung steuert alles.</p>`;
 }
 
@@ -558,7 +545,7 @@ function kapitelHtml(kapitelId) {
     ${fragen.length ? `<section class="kapitel-fragen"><h2 class="abschnitt-titel">${ICON.frage} Meine Fragen dazu</h2>${fragen.map((f) => frageHtml(f)).join("")}</section>` : ""}
     ${galerie.length ? `<section class="galerie-block">
       <h2 class="abschnitt-titel">Die Seiten im Überblick</h2>
-      <p class="hinweis-klein" style="margin:-4px 0 14px">Nur zum Anschauen, hier müsst ihr nichts bewerten. Ein Klick vergrößert.</p>
+      <p class="hinweis-klein galerie-hinweis">Nur zum Anschauen, hier müsst ihr nichts bewerten. <span class="nur-gross">Ein Klick vergrößert.</span><span class="nur-handy">Zur Seite wischen, Tippen vergrößert.</span></p>
       <div class="galerie">${galerie.map((g, i) => {
         const anker = gezeigt.has(g.punkt) ? "" : ` id="${g.punkt}"`;
         gezeigt.add(g.punkt);
@@ -574,7 +561,17 @@ function kapitelHtml(kapitelId) {
       ${vorher ? `<a class="knopf zweit" href="${linkZu({ s: `k:${vorher.id}` })}">${ICON.links} ${esc(vorher.titel)}</a>` : "<span></span>"}
       ${nachher ? `<a class="knopf" href="${linkZu({ s: `k:${nachher.id}` })}">Weiter: ${esc(nachher.titel)} ${ICON.rechts}</a>` : `<a class="knopf" href="${linkZu({ s: "abschluss" })}">Zum Schluss ${ICON.rechts}</a>`}
     </div>
+    <nav class="handy-leiste" aria-label="Kapitel wechseln">
+      ${vorher ? `<a class="hl-knopf" href="${linkZu({ s: `k:${vorher.id}` })}" aria-label="Vorheriges Kapitel">${ICON.links}</a>` : `<a class="hl-knopf" href="${linkZu({ s: "start" })}" aria-label="Start">${ICON.start}</a>`}
+      <span class="hl-mitte"><strong>Kapitel ${k.nr} von ${inhalt.kapitel.length}</strong><span data-hl-status="${k.id}">${handyStatusText(k)}</span></span>
+      <a class="hl-knopf hl-weiter" href="${linkZu({ s: nachher ? `k:${nachher.id}` : "abschluss" })}">${nachher ? "Weiter" : "Zum Schluss"} ${ICON.rechts}</a>
+    </nav>
   </div>`;
+}
+
+function handyStatusText(k) {
+  const f = kapitelFortschritt(k);
+  return f.erledigt === f.gesamt ? "erledigt" : `${f.erledigt} von ${f.gesamt} erledigt`;
 }
 
 function urteilHtml(ziel, frage) {
@@ -828,7 +825,7 @@ function auswertungHtml() {
       <div class="karte"><strong>${widersprueche.length}</strong><span>Kapitel „Teilweise“ oder „Stimmt nicht“</span></div>
       <div class="karte"><strong>${a.sprachnachrichten.length}</strong><span>Sprachnachrichten</span></div>
     </div>
-    ${a.personen.length ? `<table class="tabelle"><thead><tr><th>Person</th><th>Fragen</th><th>Kapitel</th><th>Stimmt</th><th>Teilweise</th><th>Stimmt nicht</th><th>Sprachn.</th><th>Zuletzt aktiv</th></tr></thead><tbody>${personenZeilen}</tbody></table>` : `<div class="leer">Noch hat niemand den Link geöffnet und seinen Namen eingetragen.</div>`}
+    ${a.personen.length ? `<div class="tabelle-rahmen"><table class="tabelle"><thead><tr><th>Person</th><th>Fragen</th><th>Kapitel</th><th>Stimmt</th><th>Teilweise</th><th>Stimmt nicht</th><th>Sprachn.</th><th>Zuletzt aktiv</th></tr></thead><tbody>${personenZeilen}</tbody></table></div>` : `<div class="leer">Noch hat niemand den Link geöffnet und seinen Namen eingetragen.</div>`}
     <div class="filterleiste" style="margin-top:22px">
       ${[["fragen", "Antworten auf Fragen"], ["kapitel", "Kapitel-Rückmeldungen"], ["allgemein", "Sonst noch was"]]
         .map(([w, t]) => `<button class="filter-knopf ${filter === w ? "aktiv" : ""}" data-aktion="auswertung-filter" data-wert="${w}">${t}</button>`).join("")}
@@ -984,7 +981,24 @@ function aufnahmenAktualisieren(ziel) {
 const audioCache = new Map();
 const spieler = new Audio();
 let spielerKnopf = null;
-spieler.addEventListener("ended", () => { if (spielerKnopf) spielerKnopf.innerHTML = ICON.play; spielerKnopf = null; });
+let stilleQuelle = null;
+spieler.addEventListener("ended", () => {
+  if (spieler.src === stilleQuelle) return;
+  if (spielerKnopf) spielerKnopf.innerHTML = ICON.play;
+  spielerKnopf = null;
+});
+
+// Ein Zehntel Sekunde Stille (WAV): Safari auf dem iPhone spielt nur ab, was direkt nach einem Tippen startet.
+// Einmal stumm angespielt, darf dasselbe Element danach auch nach dem Laden über das Netz abspielen.
+function stilleUrl() {
+  const n = 800, puffer = new ArrayBuffer(44 + n), v = new DataView(puffer);
+  const kennung = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  kennung(0, "RIFF"); v.setUint32(4, 36 + n, true); kennung(8, "WAVE"); kennung(12, "fmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true);
+  v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); kennung(36, "data"); v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+  return URL.createObjectURL(new Blob([puffer], { type: "audio/wav" }));
+}
 
 async function abspielen(knopf) {
   const { quelle, id } = knopf.dataset;
@@ -993,6 +1007,11 @@ async function abspielen(knopf) {
     knopf.innerHTML = ICON.play;
     spielerKnopf = null;
     return;
+  }
+  if (!stilleQuelle) {
+    stilleQuelle = stilleUrl();
+    spieler.src = stilleQuelle;
+    spieler.play().catch(() => {});
   }
   if (spielerKnopf) spielerKnopf.innerHTML = ICON.play;
   spielerKnopf = knopf;
@@ -1042,13 +1061,25 @@ function grossbildOeffnen(liste, index) {
   el.setAttribute("aria-modal", "true");
   el.innerHTML = `<div class="grossbild-kopf">
       <span class="titel" data-gb-titel></span>
-      ${liste.length > 1 ? `<button data-aktion="gb-zurueck" aria-label="Vorheriges Bild">${ICON.links}</button><button data-aktion="gb-weiter" aria-label="Nächstes Bild">${ICON.rechts}</button>` : ""}
-      <button data-aktion="gb-zoom">Originalgröße</button>
-      <button data-aktion="gb-zu" aria-label="Schließen">${ICON.x} Schließen</button>
+      <span class="grossbild-knoepfe">
+        ${liste.length > 1 ? `<button data-aktion="gb-zurueck" aria-label="Vorheriges Bild">${ICON.links}</button><button data-aktion="gb-weiter" aria-label="Nächstes Bild">${ICON.rechts}</button>` : ""}
+        <button data-aktion="gb-zoom" aria-label="Originalgröße">${ICON.lupe}<span class="gb-text">Originalgröße</span></button>
+        <button data-aktion="gb-zu" aria-label="Schließen">${ICON.x}<span class="gb-text">Schließen</span></button>
+      </span>
     </div>
     <div class="grossbild-flaeche" data-gb-flaeche><img alt="" data-gb-bild></div>`;
   document.body.append(el);
   document.body.style.overflow = "hidden";
+  // Auf dem Handy: seitlich wischen blättert, solange nicht in Originalgröße gezoomt ist.
+  const flaeche = $("[data-gb-flaeche]", el);
+  let beginn = null;
+  flaeche.addEventListener("touchstart", (e) => { beginn = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
+  flaeche.addEventListener("touchend", (e) => {
+    if (!beginn || !grossbild || grossbild.original || grossbild.liste.length < 2) return;
+    const dx = e.changedTouches[0].clientX - beginn.x, dy = e.changedTouches[0].clientY - beginn.y;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > 1.5 * Math.abs(dy)) grossbildBlaettern(dx < 0 ? 1 : -1);
+    beginn = null;
+  }, { passive: true });
   grossbildBild();
 }
 
@@ -1194,7 +1225,10 @@ document.addEventListener("click", async (e) => {
   if (aktion === "gb-zoom") {
     grossbild.original = !grossbild.original;
     $("[data-gb-flaeche]").classList.toggle("original", grossbild.original);
-    el.textContent = grossbild.original ? "Einpassen" : "Originalgröße";
+    const text = grossbild.original ? "Einpassen" : "Originalgröße";
+    $(".gb-text", el).textContent = text;
+    el.setAttribute("aria-label", text);
+    el.classList.toggle("aktiv", grossbild.original);
     return;
   }
 
@@ -1231,7 +1265,21 @@ document.addEventListener("input", async (e) => {
 });
 
 document.addEventListener("focusout", (e) => {
+  if (e.target.matches("textarea, input")) document.body.classList.remove("tippt");
   if (e.target.matches("[data-eingabe]") && zustand.ausstehend.size) speichernPlanen(50);
+});
+
+// Auf dem Handy liegt die Tastatur über der unteren Leiste: beim Tippen ausblenden.
+document.addEventListener("focusin", (e) => {
+  if (e.target.matches("textarea, input")) document.body.classList.add("tippt");
+});
+
+// Wer zu WhatsApp & Co. wechselt, soll nichts verlieren: sofort speichern.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden" && zustand.ausstehend.size) {
+    clearTimeout(speicherTimer);
+    speichern();
+  }
 });
 
 document.addEventListener("submit", async (e) => {
